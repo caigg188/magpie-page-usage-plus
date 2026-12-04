@@ -207,3 +207,15 @@ test("Agent 页：谁花了多少，费用高的条更长", () => {
   assert.equal(spec.rows[0].cells[0].bar, 1);
   assert.equal(spec.rows[1].cells[0].bar, 0.1);
 });
+
+test("Agent 条：零费用的 agent 不该把条撑满", () => {
+  const d = {
+    agents: [
+      { id: "codex", name: "Codex", calls: 100, cost: 100, errors: 0 },
+      { id: "magpie", name: "magpie", calls: 400, cost: 0, errors: 0 },
+    ],
+  };
+  const rows = V.table(d, "agents", "zh", new Set()).rows;
+  assert.equal(rows[0].cells[0].bar, 1);
+  assert.equal(rows[1].cells[0].bar, 0);
+});

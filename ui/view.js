@@ -334,8 +334,10 @@
 
     if (tab === "agents") {
       const list = Array.isArray(data?.agents) ? data.agents : [];
-      const max = Math.max(1, ...list.map((a) => a.cost));
-      const callsMax = Math.max(1, ...list.map((a) => a.calls));
+      // 有费用就按费用画条；全是免费额度时退回按调用数画。
+      // 不能「这行没费用就按调用数」——那样零费用的 agent 反而把条撑满。
+      const hasCost = list.some((a) => (Number(a.cost) || 0) > 0);
+      const max = hasCost ? Math.max(1, ...list.map((a) => Number(a.cost) || 0)) : Math.max(1, ...list.map((a) => a.calls));
       return {
         columns: [
           { label: t.agents },
@@ -347,7 +349,7 @@
         rows: list.map((a) => ({
           cells: [
             // 花钱多的看费用占比，费用都是 0 时退回看调用占比
-            { text: a.name, sub: a.id !== a.name ? a.id : "", bar: bar(a.cost || a.calls, max || callsMax) },
+            { text: a.name, sub: a.id !== a.name ? a.id : "", bar: bar(hasCost ? a.cost : a.calls, max) },
             { text: count(a.calls), num: true },
             { text: count((a.input || 0) + (a.output || 0)), num: true },
             { text: money(a.cost), num: true, primary: true },
