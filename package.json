@@ -1,6 +1,6 @@
 {
   "name": "magpie-page-usage-plus",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "在 magpie 窗口的左侧栏加一个「用量速览Pro」页面：模型、Agent、供应商（含每把 key）、账号、搜索渠道（含每把 key 与 Tavily 额度）、生图、MCP 的今天 / 7 天 / 30 天用量。自带本机服务读取 magpie 的用量接口与账本。",
   "type": "module",
   "main": "./index.mjs",
