@@ -222,3 +222,18 @@ test("账号树：host 归账号、单账号供应商兜底、按量付费用 ke
   assert.equal(aj.nodes[0].kind, "key");
   assert.equal(aj.nodes[0].models[0].name, "gpt-image-2.6");
 });
+
+test("生图按「渠道 + 模型」分开：同一个模型走两个渠道是两行", () => {
+  const win = { from: Date.parse("2026-12-04T00:00:00+08:00"), to: Date.parse("2026-12-05T00:00:00+08:00") };
+  const rows = [
+    { t: "2026-12-04T10:00:00+08:00", model: "gpt-image-2.6", provider: "aj", ms: 30000, status: 200 },
+    { t: "2026-12-04T11:00:00+08:00", model: "gpt-image-2.6", provider: "aj", ms: 20000, status: 500 },
+    { t: "2026-12-04T12:00:00+08:00", model: "gpt-image-2.6", provider: "openai", ms: 10000, status: 200 },
+  ];
+  const out = aggregateImages(rows, win);
+  assert.equal(out.models.length, 2);
+  const aj = out.models.find((m) => m.provider === "aj");
+  assert.equal(aj.calls, 2);
+  assert.equal(aj.failed, 1);
+  assert.equal(out.models.find((m) => m.provider === "openai").calls, 1);
+});
