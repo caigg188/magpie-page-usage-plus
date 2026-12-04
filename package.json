@@ -1,33 +1,34 @@
 {
   "name": "magpie-page-usage-plus",
   "version": "0.1.0",
-  "private": true,
-  "description": "在 magpie 窗口里加一个「用量+」页面：模型、供应商（含每把 key）、搜索渠道（含每把 key）、生图、MCP 的今天 / 7 天 / 30 天用量。",
+  "description": "在 magpie 窗口的左侧栏加一个「用量速览Pro」页面：模型、Agent、供应商（含每把 key）、账号、搜索渠道（含每把 key 与 Tavily 额度）、生图、MCP 的今天 / 7 天 / 30 天用量。自带本机服务读取 magpie 的用量接口与账本。",
   "type": "module",
   "main": "./index.mjs",
   "license": "MIT",
   "keywords": [
     "magpie",
+    "magpie-plugin",
     "magpie-page",
     "usage",
     "tokens",
     "cost",
     "search",
-    "mcp"
+    "mcp",
+    "opencode"
   ],
   "engines": {
     "magpie": ">=0.1.3400"
   },
   "scripts": {
-    "start": "node lib/server.mjs --port 3488",
+    "start": "node lib/server.mjs --port 3486",
     "test": "node --test test/"
   },
   "magpie": {
     "name": "用量速览 Pro",
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCI+CiAgPHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIHJ4PSIyOCIgZmlsbD0iIzRmNDZlNSIvPgogIDxnIGZpbGw9IiNmZmZmZmYiPgogICAgPHJlY3QgeD0iMjYiIHk9IjYyIiB3aWR0aD0iMTYiIGhlaWdodD0iNDAiIHJ4PSI0Ii8+CiAgICA8cmVjdCB4PSI1NiIgeT0iNDIiIHdpZHRoPSIxNiIgaGVpZ2h0PSI2MCIgcng9IjQiLz4KICAgIDxyZWN0IHg9Ijg2IiB5PSIyNiIgd2lkdGg9IjE2IiBoZWlnaHQ9Ijc2IiByeD0iNCIvPgogIDwvZz4KICA8cGF0aCBkPSJNMzAgNDYgTDYyIDM0IEw5MiAyMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYzdkMmZlIiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4=",
     "summary": {
-      "zh": "一眼看全：模型、供应商与每把 key、账号、搜索渠道与每把 key（含 Tavily 额度）、生图、MCP 的今天/7天/30天用量。自带本机服务读 magpie 的用量接口与账本。",
-      "en": "All of it at a glance: models, providers and each key, search channels and each key, image generation and MCP calls, for today, 7 or 30 days. Served by the plugin's own local service, reading magpie's usage API and ledger."
+      "zh": "一眼看全：模型、Agent、供应商与每把 key、账号、搜索渠道与每把 key（含 Tavily 额度）、生图、MCP 的今天/7天/30天用量。自带本机服务，读 magpie 的用量接口与账本，不读会话内容。",
+      "en": "All of it at a glance: models, agents, providers and each key, accounts, search channels and each key (with Tavily quota), image generation and MCP calls, for today, 7 or 30 days. Served by the plugin's own local service, reading magpie's usage API and ledger, never your sessions."
     },
     "page": {
       "title": "Usage Glance Pro",
@@ -40,13 +41,31 @@
       "file": "page/index.html",
       "icon": "page/icon.svg",
       "service": {
-        "port": 3488,
+        "port": 3486,
         "option": "port"
       }
     },
     "permissions": [],
     "options": {
-      "port": 3488
+      "port": 3486
     }
-  }
+  },
+  "author": "caigg <2892537581@qq.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caigg188/magpie-page-usage-plus.git"
+  },
+  "homepage": "https://github.com/caigg188/magpie-page-usage-plus#readme",
+  "bugs": {
+    "url": "https://github.com/caigg188/magpie-page-usage-plus/issues"
+  },
+  "files": [
+    "index.mjs",
+    "lib/",
+    "page/",
+    "ui/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ]
 }

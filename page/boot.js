@@ -6,7 +6,7 @@
 //
 // 顺带把窗口的主题与语言带过去，真界面才不会和 magpie 两个色。
 (async () => {
-  const DEFAULT_PORT = 3488;
+  const DEFAULT_PORT = 3486;
   const said = document.getElementById("said");
   let port = DEFAULT_PORT;
   let service = "";

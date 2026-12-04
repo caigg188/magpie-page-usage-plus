@@ -5,10 +5,10 @@
 // 服务已经在了。
 import { startServer } from "./lib/server.mjs";
 
-const DEFAULT_PORT = 3488;
+const DEFAULT_PORT = 3486;
 
 // 宿主重载（插件开关、更新、magpie 重启）会重新调用 server()。
-// 这里**不等端口**：旧宿主还握着 3488 时等下去，插件加载会撞上 magpie 的 20 秒超时
+// 这里**不等端口**：旧宿主还握着端口时等下去，插件加载会撞上 magpie 的 20 秒超时
 // 而被判为失败。startServer 自己每 500ms 重试，拿到端口就起。
 let started = null;
 
