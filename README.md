@@ -129,23 +129,6 @@ ui/                真界面（服务提供的那一页）
 test/              node:test 单测
 ```
 
-## 发版
-
-CI 负责暂存，你在网页批准后上线（通行密钥 2FA 决定 npm 只能「先暂存、再批准」）：
-
-```sh
-node --test test/*.test.mjs
-npm version patch          # 自动 commit + 注记 tag
-git push --follow-tags     # 触发 .github/workflows/publish.yml
-```
-
-工作流会跑测试、`npm stage publish --provenance`（OIDC 可信发布，`publish.yml` 已在 npm 侧登记，权限只有 stage），然后在 npm 网页批准这次暂存。
-
-两个坑：
-
-- `--follow-tags` **只推注记 tag**；`npm version` 生成的就是注记 tag，手打 `git tag` 要加 `-a`，否则不会触发。
-- 批准之后再跑 `npm publish` 会报 `cannot publish over the previously published versions` —— 它已经发布了。
-
 ## 已知限制
 
 - 只在 **macOS + magpie 0.1.5512** 上验证；Windows / Linux 的临时目录与路径分隔符没测过。
