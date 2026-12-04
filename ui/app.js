@@ -110,7 +110,7 @@
       for (const q of quotas) {
         const row = el("div", "quota-row" + (q.bad ? " bad" : ""));
         row.append(el("span", "k mono", q.key), el("span", "v", q.text));
-        if (q.plan) row.append(el("span", "s", q.plan));
+        if (q.plan) row.append(el("span", "s", q.plan + (q.stale ? " · 缓存" : "")));
         const bar = el("span", "bar");
         const fill = el("i");
         fill.style.width = Math.max(1, Math.round(q.share * 100)) + "%";
@@ -143,10 +143,56 @@
     return box;
   }
 
+  // 生图页的附加块：成功率 + 趋势
+  function imageExtras() {
+    const t = V.text(lang);
+    const img = state.data?.image || {};
+    const total = Number(img.total) || 0;
+    const failed = Number(img.failed) || 0;
+    const ok = Math.max(0, total - failed);
+    const box = el("div", "extras");
+
+    const card = el("section", "card");
+    card.append(el("h3", "", t.successRate));
+    const row = el("div", "quota-row" + (failed > total / 2 ? " bad" : ""));
+    row.append(
+      el("span", "k", `${V.count(ok)} ${t.ok} · ${V.count(failed)} ${t.failed}`),
+      el("span", "v", total ? V.pct(ok, total) : "—"),
+    );
+    const bar = el("span", "bar");
+    const fill = el("i");
+    fill.style.width = total ? Math.max(1, Math.round((ok / total) * 100)) + "%" : "0%";
+    bar.append(fill);
+    row.append(bar);
+    card.append(row);
+    box.append(card);
+
+    const { bars, labels, bucket } = V.imageBars(state.data);
+    if (bars.length) {
+      const trend = el("section", "card");
+      trend.append(el("h3", "", `${t.imageTrend} · ${bucket === "hour" ? t.byHour : t.byDay}`));
+      const strip = el("div", "bars mini");
+      strip.append(
+        ...bars.map((b) => {
+          const i = el("i");
+          i.style.height = Math.max(2, Math.round(b.h * 100)) + "%";
+          i.title = b.title;
+          return i;
+        }),
+      );
+      const axis = el("div", "axis mini");
+      axis.append(...labels.map((l) => el("span", "", l)));
+      trend.append(strip, axis);
+      box.append(trend);
+    }
+    return box;
+  }
+
   function paintTable() {
     const spec = V.table(state.data, state.tab, lang, state.open);
     const panel = $("panel");
-    const extras = state.tab === "search" ? searchExtras() : null;
+    const extras =
+      state.tab === "search" ? searchExtras() : state.tab === "image" ? imageExtras() : null;
     if (!spec.rows.length) {
       panel.replaceChildren(...(extras ? [extras] : []), el("p", "empty", spec.empty));
       return;
@@ -159,7 +205,7 @@
     const tbody = el("tbody");
     for (const row of spec.rows) {
       if (row.group) {
-        const tr = el("tr", "group");
+        const tr = el("tr", "group" + (row.muted ? " muted" : ""));
         const td = el("td", "", row.group);
         td.colSpan = spec.columns.length;
         tr.append(td);
@@ -168,6 +214,7 @@
       }
       const tr = el("tr");
       if (row.depth) tr.classList.add("depth1");
+      if (row.muted) tr.classList.add("muted");
       if (row.expandable) {
         tr.classList.add("expandable", row.open ? "open" : "closed");
         tr.dataset.key = row.key;
@@ -176,6 +223,7 @@
       }
       for (const cell of row.cells || []) {
         const td = el("td", cell.num ? "num" : "");
+        if (cell.primary) td.classList.add("primary");
         if (cell.muted) td.classList.add("muted");
         if (cell.bad) td.classList.add("bad");
         const main = el("span", cell.mono ? "mono" : "", cell.text);

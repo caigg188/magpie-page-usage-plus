@@ -244,10 +244,15 @@ h1 {
   gap: 2px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+
+.tabs::-webkit-scrollbar { display: none; }
 
 .tabs button {
   font: inherit;
+  white-space: nowrap;
   font-size: 12.5px;
   color: var(--muted);
   background: none;
@@ -268,14 +273,18 @@ h1 {
 
 .panel { min-height: 80px; }
 
+/* 自动列宽：名字占剩下的宽度，数字列只占内容宽度，右对齐后成一条竖线，
+   视线从名字落到数字不用横穿半屏 */
 table {
   width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
+  max-width: 1120px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
 }
 
 th, td {
-  padding: 7px 8px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
   text-align: left;
@@ -285,56 +294,95 @@ th, td {
 th {
   font-weight: 500;
   color: var(--muted);
-  font-size: 11.5px;
-  border-bottom-color: var(--line);
-  padding-top: 10px;
+  font-size: 11px;
+  letter-spacing: .02em;
+  padding-top: 12px;
 }
 
-th:first-child, td:first-child { padding-left: 2px; width: 42%; }
+th:first-child, td:first-child { padding-left: 2px; }
 
-th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+th:last-child, td:last-child { padding-right: 2px; }
 
+th.num, td.num {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-left: 22px;
+}
+
+/* 名字比数字重，数字比副标题重：一眼能抓住重点 */
 td .mono {
   font-family: var(--mono);
   font-size: 12px;
   word-break: break-all;
 }
 
+td > span:first-child:not(.bar) { font-weight: 500; }
+
+td.num { color: var(--muted); }
+
+/* 每张表第一个数字列是主指标：加粗、回到正文色，其余数字压灰后退一档 */
+td.num.primary { color: var(--fg); font-weight: 600; font-size: 12.5px; }
+
 td .sub {
   display: block;
   color: var(--muted);
   font-size: 11px;
-  margin-top: 1px;
+  font-weight: 400;
+  margin-top: 2px;
 }
 
 td .bar {
   display: block;
-  height: 3px;
-  border-radius: 2px;
+  height: 4px;
+  border-radius: 3px;
   background: var(--accent-soft);
   overflow: hidden;
-  margin-top: 5px;
+  margin-top: 6px;
 }
 
 td .bar i {
   display: block;
   height: 100%;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
+/* 分组（渠道 / 供应商 / 服务器）做成一条浅色横带，比正文重一档 */
 tr.group td {
-  border-bottom: 1px solid var(--line);
-  padding: 12px 2px 5px;
+  border-bottom: 0;
+  padding: 16px 8px 6px;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--fg);
-  background: transparent;
+  background: var(--card);
+  border-radius: 6px 6px 0 0;
 }
 
-td.muted, td.muted .mono { color: var(--muted); }
+tr.group:first-child td { padding-top: 10px; }
+
+tr.group td::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+
+/* 模型行是分组的下一层：缩进 + 轻一点 */
+tr.depth1 td:first-child { padding-left: 18px; }
+
+td.muted, td.muted .mono { color: var(--muted); font-weight: 400; }
+
+tr.muted td { opacity: .55; }
 
 td.bad { color: var(--red); }
+
+tbody tr:not(.group):hover td { background: var(--card); }
 
 .empty, .warn, .foot {
   color: var(--muted);
@@ -383,11 +431,23 @@ td.bad { color: var(--red); }
 }
 
 .card h3 {
-  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0;
+  color: var(--fg);
+  letter-spacing: .01em;
+}
+
+.card h3::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: .8;
 }
 
 .quota-row {
@@ -414,7 +474,14 @@ td.bad { color: var(--red); }
 
 .quota-row .s { color: var(--muted); font-size: 11px; }
 
-.quota-row .bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--accent-soft); overflow: hidden; }
+.quota-row .bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  overflow: hidden;
+}
 
 .quota-row .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 

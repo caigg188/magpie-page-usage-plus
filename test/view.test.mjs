@@ -24,6 +24,10 @@ const data = {
     { label: "11", calls: 20 },
   ],
   models: [{ name: "gpt-6.2-astra", providerName: "ChatGPT", calls: 100, input: 1000, output: 500, cost: 12.5, errors: 1 }],
+  agents: [
+    { id: "codex", name: "Codex", calls: 900, input: 1000, output: 500, cost: 100, errors: 2 },
+    { id: "dsh", name: "DeepSeek Harness", calls: 200, input: 400, output: 100, cost: 10, errors: 0 },
+  ],
   providers: [{ id: "aj", name: "Aj 生图", calls: 203, errors: 189, input: 0, output: 0, cost: 0, keys: 1 }],
   search: {
     total: 109,
@@ -49,7 +53,7 @@ const data = {
     total: 2,
     failed: 1,
     avgMs: 35000,
-    models: [{ model: "gpt-image-2.6", calls: 2, failed: 1, avgMs: 35000 }],
+    models: [{ model: "gpt-image-2.6", provider: "aj", providerName: "Aj 生图", calls: 2, failed: 1, avgMs: 35000 }],
     daily: [{ date: "2026-12-04", calls: 2 }],
   },
 };
@@ -116,7 +120,8 @@ test("搜索表：模型自带搜索在前，渠道分组在后，未使用的 k
 test("生图与 MCP 表", () => {
   const img = V.table(data, "image", "zh");
   assert.equal(img.rows[0].cells[0].text, "gpt-image-2.6");
-  assert.equal(img.rows[0].cells[2].bad, true);
+  assert.equal(img.rows[0].cells[1].text, "Aj 生图", "生图表要说明走的是哪个渠道");
+  assert.equal(img.rows[0].cells[3].bad, true);
   const mcp = V.table(data, "mcp", "zh");
   assert.equal(mcp.rows[0].group, "magpie-web-search · 2 次");
   assert.equal(mcp.rows[1].cells[0].text, "web_search");
@@ -191,4 +196,14 @@ test("Tavily 额度文案：有上限、不限量、读不到", () => {
   assert.equal(rows[1].text, "5 已用 · 不限量");
   assert.equal(rows[2].text, "读不到额度");
   assert.equal(rows[2].bad, true);
+});
+
+test("Agent 页：谁花了多少，费用高的条更长", () => {
+  const spec = V.table(data, "agents", "zh");
+  assert.deepEqual(plain(spec.columns.map((c) => c.label)), ["Agent", "调用", "Token", "费用", "错误"]);
+  assert.equal(spec.rows.length, 2);
+  assert.equal(spec.rows[0].cells[0].text, "Codex");
+  assert.equal(spec.rows[0].cells[3].text, "$100.00");
+  assert.equal(spec.rows[0].cells[0].bar, 1);
+  assert.equal(spec.rows[1].cells[0].bar, 0.1);
 });

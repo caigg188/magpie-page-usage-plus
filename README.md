@@ -38,7 +38,7 @@ magpie 窗口
 | `GET /v1/magpie/usage/requests?purpose=kind:mcp` | MCP 工具调用（服务器、工具、耗时） | 同上 |
 | `~/.config/magpie/usage.jsonl` | 生图（`operation=generate_content`） | 网关接口没有 operation 过滤，见下 |
 | `~/.config/magpie/providers.json` | 搜索渠道与 key 清单 | 用来列出「配了但没用过」的 key |
-| `https://api.tavily.com/usage` | Tavily 每把 key 已用/上限/套餐 | 只在服务端问，5 分钟缓存一次 |
+| `https://api.tavily.com/usage` | Tavily 每把 key 已用/上限/套餐 | 只在服务端问，5 分钟缓存一次（落盘，429 退避 10 分钟） |
 
 **为什么生图单独走账本**：网关的 requests 接口只能按 `purpose` 过滤，`generate_content` 的行落在 `purpose=unmarked`（数万行），翻页不现实；而账本里 `generate_content` 的行没有重复（每行一个 route_id），计数可信。账本里普通对话行会按重试写多条，所以其它类目一律走网关接口。
 
@@ -77,9 +77,10 @@ node lib/server.mjs --port 3488  # 单独起服务，浏览器直接看 http://1
 - 页签：
   - **模型**：按「模型 + 供应商」合并（网关是按账号拆行的），调用 / Token / 费用 / 错误。
   - **供应商**：每个供应商的调用、Token、费用、错误、key 数。
+  - **Agent**：谁在花钱——Codex、DeepSeek Harness、Hermes、Claude Code、magpie 自己……按费用排。
   - **账号**：供应商 → 账号（订阅账号）或 key（按量付费）→ 模型，点一行展开它的模型。
   - **搜索**：上面两张卡是 Tavily 每把 key 的官方额度、以及搜索的按小时/按天趋势；下面模型自带搜索一组，再按渠道分组列每把 key，配置了但没用的 key 置灰。
-  - **生图**：按模型的次数、失败、平均耗时。
+  - **生图**：按「渠道 + 模型」列次数、失败、平均耗时（同一个模型走不同渠道会分开），上面还有成功率与按小时/按天趋势。
   - **MCP**：按服务器分组，每个工具的调用、失败、平均耗时。
 
 ## 安全
@@ -109,6 +110,6 @@ DESIGN.md          调研与设计记录
 
 - 费用以 magpie 的价格表为准；没有定价的调用计入 `unpriced`，费用里不含它们。
 - 搜索 / MCP 明细按页取（每页 500 条），30 天量级下要翻 5 + 3 页，首次打开约 1–2 秒；之后 15 秒内走缓存。
-- Tavily 额度 5 分钟才读一次（Tavily 允许 10 分钟 10 次）；读不到时显示「读不到额度」，不会当成 0。
+- Tavily 额度 5 分钟才读一次（Tavily 允许 10 分钟 10 次），缓存落盘，宿主重启不会重新问一遍；被 429 时按 10 分钟退避，手上还有上次的数就先显示并标「缓存」，真的没有才说「读不到额度」。
 - 按量付费供应商若有多把 key，模型只归得到「#key」这一层，无法再细分到单个 key（网关的 models 不带 key 维度）。
 - 时序的横轴标签用 magpie 给的 `label`（英文月份缩写），没有本地化。

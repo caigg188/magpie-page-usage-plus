@@ -18,6 +18,8 @@
       models: "模型",
       providers: "供应商",
       accounts: "账号",
+      agents: "Agent",
+      channel: "渠道",
       account: "账号",
       apiKey: "Key",
       unnamed: "(账号未标注)",
@@ -26,6 +28,9 @@
       quotaUnlimited: "不限量",
       quotaUnknown: "读不到额度",
       searchTrend: "搜索趋势",
+      imageTrend: "生图趋势",
+      successRate: "成功率",
+      ok: "成功",
       since: "起始于",
       updated: "更新于",
       ofCalls: "的调用",
@@ -70,6 +75,8 @@
       models: "Models",
       providers: "Providers",
       accounts: "Accounts",
+      agents: "Agents",
+      channel: "Channel",
       account: "Account",
       apiKey: "Key",
       unnamed: "(account not recorded)",
@@ -78,6 +85,9 @@
       quotaUnlimited: "no limit",
       quotaUnknown: "quota unavailable",
       searchTrend: "Search trend",
+      imageTrend: "Image trend",
+      successRate: "Success rate",
+      ok: "ok",
       since: "Since",
       updated: "Updated",
       ofCalls: "of calls",
@@ -110,7 +120,7 @@
   };
 
   const PERIODS = ["today", "7d", "30d"];
-  const TABS = ["models", "providers", "accounts", "search", "image", "mcp"];
+  const TABS = ["models", "agents", "providers", "accounts", "search", "image", "mcp"];
 
   function text(lang) {
     return String(lang || "").toLowerCase().startsWith("zh") ? TEXT.zh : TEXT.en;
@@ -239,7 +249,7 @@
             { text: r.name, mono: true, sub: r.providerName, bar: bar(r.calls, max) },
             { text: count(r.calls), num: true },
             { text: count((r.input || 0) + (r.output || 0)), num: true },
-            { text: money(r.cost), num: true },
+            { text: money(r.cost), num: true, primary: true },
             { text: count(r.errors), num: true, bad: r.errors > 0 },
           ],
         })),
@@ -257,7 +267,7 @@
             { text: r.name, sub: r.id, bar: bar(r.calls, max) },
             { text: count(r.calls), num: true },
             { text: count((r.input || 0) + (r.output || 0)), num: true },
-            { text: money(r.cost), num: true },
+            { text: money(r.cost), num: true, primary: true },
             { text: count(r.errors), num: true, bad: r.errors > 0 },
             { text: r.keys ? String(r.keys) : "—", num: true },
           ],
@@ -290,7 +300,7 @@
               },
               { text: count(n.calls), num: true },
               { text: count((n.input || 0) + (n.output || 0)), num: true },
-              { text: money(n.cost), num: true },
+              { text: money(n.cost), num: true, primary: true },
               { text: count(n.errors), num: true, bad: n.errors > 0 },
             ],
           });
@@ -302,7 +312,7 @@
                 { text: m.name, mono: true, muted: true },
                 { text: count(m.calls), num: true, muted: true },
                 { text: count((m.input || 0) + (m.output || 0)), num: true, muted: true },
-                { text: money(m.cost), num: true, muted: true },
+                { text: money(m.cost), num: true, muted: true, primary: true },
                 { text: count(m.errors), num: true, muted: true, bad: m.errors > 0 },
               ],
             });
@@ -318,6 +328,32 @@
           { label: t.errors, num: true },
         ],
         rows,
+        empty: t.empty,
+      };
+    }
+
+    if (tab === "agents") {
+      const list = Array.isArray(data?.agents) ? data.agents : [];
+      const max = Math.max(1, ...list.map((a) => a.cost));
+      const callsMax = Math.max(1, ...list.map((a) => a.calls));
+      return {
+        columns: [
+          { label: t.agents },
+          { label: t.calls, num: true },
+          { label: t.tokens, num: true },
+          { label: t.cost, num: true },
+          { label: t.errors, num: true },
+        ],
+        rows: list.map((a) => ({
+          cells: [
+            // 花钱多的看费用占比，费用都是 0 时退回看调用占比
+            { text: a.name, sub: a.id !== a.name ? a.id : "", bar: bar(a.cost || a.calls, max || callsMax) },
+            { text: count(a.calls), num: true },
+            { text: count((a.input || 0) + (a.output || 0)), num: true },
+            { text: money(a.cost), num: true, primary: true },
+            { text: count(a.errors), num: true, bad: a.errors > 0 },
+          ],
+        })),
         empty: t.empty,
       };
     }
@@ -340,7 +376,7 @@
           rows.push({
             cells: [
               { text: m.name, mono: true, sub: m.providerName, bar: bar(m.calls, max) },
-              { text: count(m.calls), num: true },
+              { text: count(m.calls), num: true, primary: true },
               { text: count(m.failed), num: true, bad: m.failed > 0 },
               { text: m.avgMs ? ms(m.avgMs) : "—", num: true },
               { text: m.last ? when(m.last) : "—", num: true },
@@ -350,12 +386,13 @@
       }
       for (const ch of channels) {
         const unused = !ch.calls;
-        rows.push({ group: `${ch.name} · ${count(ch.calls)} ${t.times}${unused ? " · " + t.unused : ""}` });
+        rows.push({ group: `${ch.name} · ${count(ch.calls)} ${t.times}${unused ? " · " + t.unused : ""}`, muted: unused });
         for (const k of ch.keys) {
           rows.push({
+            muted: k.configured,
             cells: [
               { text: k.key, mono: true, muted: k.configured, bar: bar(k.calls, max) },
-              { text: count(k.calls), num: true, muted: k.configured },
+              { text: count(k.calls), num: true, muted: k.configured, primary: !k.configured },
               { text: count(k.failed), num: true, bad: k.failed > 0 },
               { text: k.calls ? ms(k.avgMs) : "—", num: true, muted: k.configured },
               { text: k.last ? when(k.last) : "—", num: true, muted: k.configured },
@@ -375,11 +412,18 @@
       const rows = Array.isArray(img.models) ? img.models : [];
       const max = Math.max(1, ...rows.map((r) => r.calls));
       return {
-        columns: [{ label: t.models }, { label: t.calls, num: true }, { label: t.failed, num: true }, { label: t.avgMs, num: true }],
+        columns: [
+          { label: t.models },
+          { label: t.channel },
+          { label: t.calls, num: true },
+          { label: t.failed, num: true },
+          { label: t.avgMs, num: true },
+        ],
         rows: rows.map((r) => ({
           cells: [
             { text: r.model, mono: true, bar: bar(r.calls, max) },
-            { text: count(r.calls), num: true },
+            { text: r.providerName || r.provider || "—", muted: !r.providerName },
+            { text: count(r.calls), num: true, primary: true },
             { text: count(r.failed), num: true, bad: r.failed > 0 },
             { text: ms(r.avgMs), num: true },
           ],
@@ -398,7 +442,7 @@
         rows.push({
           cells: [
             { text: tool.name, mono: true, bar: bar(tool.calls, max) },
-            { text: count(tool.calls), num: true },
+            { text: count(tool.calls), num: true, primary: true },
             { text: count(tool.failed), num: true, bad: tool.failed > 0 },
             { text: ms(tool.avgMs), num: true },
           ],
@@ -428,6 +472,22 @@
     };
   }
 
+  // 生图的迷你柱（与搜索同一套画法）
+  function imageBars(data) {
+    const pts = Array.isArray(data?.image?.series) ? data.image.series : [];
+    const max = Math.max(1, ...pts.map((p) => Number(p.calls) || 0));
+    const every = pts.length <= 12 ? 1 : Math.ceil(pts.length / 8);
+    return {
+      bucket: data?.period === "today" ? "hour" : "day",
+      bars: pts.map((p) => ({
+        h: (Number(p.calls) || 0) / max,
+        calls: Number(p.calls) || 0,
+        title: `${p.label} · ${count(Number(p.calls) || 0)}`,
+      })),
+      labels: pts.map((p, i) => (i % every === 0 ? String(p.label ?? "") : "")),
+    };
+  }
+
   // Tavily 每把 key 的额度
   function quotas(data, lang) {
     const t = text(lang);
@@ -440,15 +500,17 @@
           ? `${q.used} ${t.quotaUsed} · ${t.quotaUnlimited}`
           : `${count(q.used)} / ${count(q.limit)}`
         : t.quotaUnknown,
+      // 读的时候失败了，但手上还有上次读到的数：显示数，标一下是旧的
+      stale: Boolean(q.stale) && Boolean(q.known),
       plan: q.plan || "",
       share: q.known && q.limit ? Math.min(1, q.used / q.limit) : 0,
-      bad: Boolean(q.usedUp) || !q.known,
+      bad: Boolean(q.usedUp) || (!q.known && !q.stale),
       err: q.err || "",
     }));
   }
 
   globalThis.UsagePlusView = {
     PERIODS, TABS, text, count, money, ms, pct, when, sinceText,
-    tiles, kinds, bars, table, searchBars, quotas,
+    tiles, kinds, bars, table, searchBars, imageBars, quotas,
   };
 })();
