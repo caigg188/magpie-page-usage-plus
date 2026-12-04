@@ -168,14 +168,13 @@ test("同一模型的多个账号合并成一行（按模型 + 供应商）", ()
 });
 
 test("搜索时序补空桶：今天按小时、7 天按天", () => {
-  const win = {
-    from: Date.parse("2026-12-04T00:00:00+08:00"),
-    to: Date.parse("2026-12-04T03:00:00+08:00"),
-  };
+  // 用本地时间构造，别写死 +08:00 —— CI 跑在 UTC 上，写死偏移会让分桶对不上
+  const local = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi, 0).getTime();
+  const win = { from: local(2026, 12, 4, 0), to: local(2026, 12, 4, 3) };
   const rows = [
-    { t: "2026-12-04T00:10:00+08:00" },
-    { t: "2026-12-04T02:30:00+08:00" },
-    { t: "2026-12-04T02:40:00+08:00" },
+    { t: new Date(local(2026, 12, 4, 0, 10)).toISOString() },
+    { t: new Date(local(2026, 12, 4, 2, 30)).toISOString() },
+    { t: new Date(local(2026, 12, 4, 2, 40)).toISOString() },
   ];
   const hourly = searchSeries(rows, win, "hour");
   assert.deepEqual(plainArray(hourly.map((p) => [p.label, p.calls])), [
@@ -184,8 +183,9 @@ test("搜索时序补空桶：今天按小时、7 天按天", () => {
     ["02", 2],
     ["03", 0],
   ]);
-  const dayWin = { from: Date.parse("2026-12-02T00:00:00+08:00"), to: Date.parse("2026-12-04T00:00:00+08:00") };
-  const daily = searchSeries([{ t: "2026-12-03T10:00:00+08:00" }], dayWin, "day");
+
+  const dayWin = { from: local(2026, 12, 2), to: local(2026, 12, 4) };
+  const daily = searchSeries([{ t: new Date(local(2026, 12, 3, 10)).toISOString() }], dayWin, "day");
   assert.equal(daily.length, 3);
   assert.deepEqual(plainArray(daily.map((p) => p.calls)), [0, 1, 0]);
 });
