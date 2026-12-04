@@ -10,7 +10,7 @@
 
 ```sh
 magpie plugin add /Users/you/myProjects/magpie-page-usage-plus   # 本地目录，改完代码立刻生效
-magpie plugin add magpie-page-usage-plus                          # 发布到 npm 后
+magpie plugin add npm:magpie-page-usage-plus                       # 从 npm 装（前缀 npm: 必需）
 ```
 
 装完左侧栏 **插件** 组里出现「用量速览Pro」。改了插件代码后，在 magpie 里把它关一次再开（或按 ⌘R 重载窗口），宿主会重新加载。
@@ -128,6 +128,23 @@ page/              带路页（magpie 里加载的那一页）
 ui/                真界面（服务提供的那一页）
 test/              node:test 单测
 ```
+
+## 发版
+
+CI 负责暂存，你在网页批准后上线（通行密钥 2FA 决定 npm 只能「先暂存、再批准」）：
+
+```sh
+node --test test/*.test.mjs
+npm version patch          # 自动 commit + 注记 tag
+git push --follow-tags     # 触发 .github/workflows/publish.yml
+```
+
+工作流会跑测试、`npm stage publish --provenance`（OIDC 可信发布，`publish.yml` 已在 npm 侧登记，权限只有 stage），然后在 npm 网页批准这次暂存。
+
+两个坑：
+
+- `--follow-tags` **只推注记 tag**；`npm version` 生成的就是注记 tag，手打 `git tag` 要加 `-a`，否则不会触发。
+- 批准之后再跑 `npm publish` 会报 `cannot publish over the previously published versions` —— 它已经发布了。
 
 ## 已知限制
 
