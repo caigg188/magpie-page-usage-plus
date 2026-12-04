@@ -59,6 +59,8 @@
 
   try {
     if (said) said.textContent = "正在连接本地用量服务…";
+    // 宿主就绪不等于服务已经 listen：留一小段，别撞在空端口上
+    await new Promise((r) => setTimeout(r, 400));
     location.replace(`${base}?${q.toString()}`);
   } catch {
     if (said) said.textContent = "无法打开本地用量服务，请确认插件已开启。";
