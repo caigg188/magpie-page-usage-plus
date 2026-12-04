@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用量+</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/view.js"></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="head-main">
+    <h1 data-t="title">用量+</h1>
+    <p class="since" id="since"></p>
+  </div>
+  <div class="head-side">
+    <div class="seg" id="periods" role="tablist">
+      <button type="button" data-period="today" data-t="today">今天</button>
+      <button type="button" data-period="7d" data-t="d7">7 天</button>
+      <button type="button" data-period="30d" data-t="d30">30 天</button>
+    </div>
+    <button type="button" class="icon" id="refresh" data-t="refresh" title="刷新">↻</button>
+  </div>
+</header>
+
+<main>
+  <section class="tiles" id="tiles"></section>
+
+  <section class="kinds" id="kinds"></section>
+
+  <section class="chart" id="chartBox">
+    <p class="cap" id="cap"></p>
+    <div class="bars" id="bars"></div>
+    <div class="axis" id="axis"></div>
+  </section>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button type="button" data-tab="models" data-t="models">模型</button>
+    <button type="button" data-tab="providers" data-t="providers">供应商</button>
+    <button type="button" data-tab="search" data-t="search">搜索</button>
+    <button type="button" data-tab="image" data-t="image">生图</button>
+    <button type="button" data-tab="mcp" data-t="mcp">MCP</button>
+  </nav>
+
+  <section class="panel" id="panel"></section>
+
+  <p class="warn" id="warn" hidden></p>
+  <p class="foot" id="foot"></p>
+</main>
+</body>
+</html>
