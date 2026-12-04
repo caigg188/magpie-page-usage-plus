@@ -1,7 +1,8 @@
 name: publish
 
-# 推 v* 标签时：跑测试 → 暂存发布（staged publish）→ 由维护者在网页用通行密钥批准上线。
-# 前置：npm 包页 → Settings → Trusted publishers 里加上本仓库与 publish.yml（OIDC，无需 NPM_TOKEN）。
+# 推 v* 标签时：跑测试 → 直接发布到 npm。没有人工批准，测试是唯一闸门。
+# 前置：npm 包页 → Settings → Trusted publishing 里登记本仓库与 publish.yml，
+#       并在 Allowed actions 里勾上 npm publish（OIDC，仓库里不存任何 npm token）。
 on:
   push:
     tags: ["v*"]
@@ -11,7 +12,7 @@ permissions:
   id-token: write # OIDC，供 npm trusted publishing 与 provenance
 
 jobs:
-  stage:
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +25,7 @@ jobs:
       - name: 测试
         run: node --test test/*.test.mjs
 
-      - name: 暂存发布（npm stage 需要 11.15+，这里用最新版）
+      - name: 发布（OIDC 可信发布需要 npm 11.5+，这里用最新版）
         run: |
           npm install -g npm@latest
-          npm stage publish --provenance
+          npm publish --provenance
