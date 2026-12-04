@@ -10,7 +10,13 @@ import {
   channelNameOf,
   windowOf,
   mergeModels,
+  searchSeries,
+  tavilyKeys,
+  buildAccounts,
 } from "../lib/data.mjs";
+
+// 跨 realm 与代理对象比较前先转成普通值
+const plainArray = (x) => JSON.parse(JSON.stringify(x));
 
 // 测试里的 key 一律是明显的假值，不用真 key。
 const searchRow = (over = {}) => ({
@@ -159,4 +165,60 @@ test("同一模型的多个账号合并成一行（按模型 + 供应商）", ()
   assert.equal(ai.input, 11);
   assert.equal(ai.providerName, "WorkBuddy AI");
   assert.equal(out.find((m) => m.provider === "workbuddy").cost, 1.5);
+});
+
+test("搜索时序补空桶：今天按小时、7 天按天", () => {
+  const win = {
+    from: Date.parse("2026-12-04T00:00:00+08:00"),
+    to: Date.parse("2026-12-04T03:00:00+08:00"),
+  };
+  const rows = [
+    { t: "2026-12-04T00:10:00+08:00" },
+    { t: "2026-12-04T02:30:00+08:00" },
+    { t: "2026-12-04T02:40:00+08:00" },
+  ];
+  const hourly = searchSeries(rows, win, "hour");
+  assert.deepEqual(plainArray(hourly.map((p) => [p.label, p.calls])), [
+    ["00", 1],
+    ["01", 0],
+    ["02", 2],
+    ["03", 0],
+  ]);
+  const dayWin = { from: Date.parse("2026-12-02T00:00:00+08:00"), to: Date.parse("2026-12-04T00:00:00+08:00") };
+  const daily = searchSeries([{ t: "2026-12-03T10:00:00+08:00" }], dayWin, "day");
+  assert.equal(daily.length, 3);
+  assert.deepEqual(plainArray(daily.map((p) => p.calls)), [0, 1, 0]);
+});
+
+test("providers.json 里的 Tavily 原始 key（可能逗号分隔）", () => {
+  const keys = tavilyKeys({ searches: [{ vendor: "tavily", key: "tvly-a-1111, tvly-b-2222" }, { vendor: "deepseek", key: "sk-x" }] });
+  assert.deepEqual(plainArray(keys), ["tvly-a-1111", "tvly-b-2222"]);
+  assert.deepEqual(plainArray(tavilyKeys({})), []);
+});
+
+test("账号树：host 归账号、单账号供应商兜底、按量付费用 key", () => {
+  const summary = {
+    accounts: [
+      { provider: "workbuddy-ai", account: "a@x.com", calls: 10, cost: 1 },
+      { provider: "workbuddy-ai", account: "b@x.com", calls: 5, cost: 0.5 },
+      { provider: "codex", account: "c@x.com", calls: 7, cost: 2 },
+    ],
+    providerKeys: [{ provider: "aj", providerKeyId: "56dc487458", calls: 3, cost: 0 }],
+    models: [
+      { provider: "workbuddy-ai", model: "hy-image-3.5", host: "a@x.com", calls: 10, cost: 1 },
+      { provider: "workbuddy-ai", model: "hy-image-3.5", host: "b@x.com", calls: 5, cost: 0.5 },
+      { provider: "codex", model: "gpt-x", host: null, calls: 7, cost: 2 },
+      { provider: "aj", model: "gpt-image-2.6", host: null, calls: 3, cost: 0 },
+    ],
+  };
+  const tree = buildAccounts(summary, new Map([["aj", "Aj 生图"]]));
+  const wb = tree.find((p) => p.id === "workbuddy-ai");
+  assert.equal(wb.nodes.length, 2);
+  assert.deepEqual(plainArray(wb.nodes.map((n) => [n.label, n.calls])), [["a@x.com", 10], ["b@x.com", 5]]);
+  const codex = tree.find((p) => p.id === "codex");
+  assert.equal(codex.nodes[0].models[0].name, "gpt-x", "单账号供应商的无 host 模型归它");
+  const aj = tree.find((p) => p.id === "aj");
+  assert.equal(aj.name, "Aj 生图");
+  assert.equal(aj.nodes[0].kind, "key");
+  assert.equal(aj.nodes[0].models[0].name, "gpt-image-2.6");
 });

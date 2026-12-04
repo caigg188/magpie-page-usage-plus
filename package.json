@@ -23,19 +23,19 @@
     "test": "node --test test/"
   },
   "magpie": {
-    "name": "用量+",
+    "name": "用量速览 Pro",
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCI+CiAgPHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIHJ4PSIyOCIgZmlsbD0iIzRmNDZlNSIvPgogIDxnIGZpbGw9IiNmZmZmZmYiPgogICAgPHJlY3QgeD0iMjYiIHk9IjYyIiB3aWR0aD0iMTYiIGhlaWdodD0iNDAiIHJ4PSI0Ii8+CiAgICA8cmVjdCB4PSI1NiIgeT0iNDIiIHdpZHRoPSIxNiIgaGVpZ2h0PSI2MCIgcng9IjQiLz4KICAgIDxyZWN0IHg9Ijg2IiB5PSIyNiIgd2lkdGg9IjE2IiBoZWlnaHQ9Ijc2IiByeD0iNCIvPgogIDwvZz4KICA8cGF0aCBkPSJNMzAgNDYgTDYyIDM0IEw5MiAyMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYzdkMmZlIiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4=",
     "summary": {
-      "zh": "一眼看全：模型、供应商与每把 key、搜索渠道与每把 key、生图、MCP 的今天/7天/30天用量。自带本机服务读 magpie 的用量接口与账本。",
+      "zh": "一眼看全：模型、供应商与每把 key、账号、搜索渠道与每把 key（含 Tavily 额度）、生图、MCP 的今天/7天/30天用量。自带本机服务读 magpie 的用量接口与账本。",
       "en": "All of it at a glance: models, providers and each key, search channels and each key, image generation and MCP calls, for today, 7 or 30 days. Served by the plugin's own local service, reading magpie's usage API and ledger."
     },
     "page": {
-      "title": "Usage+",
+      "title": "Usage Glance Pro",
       "titles": {
-        "zh": "用量+",
-        "zh-TW": "用量+",
-        "ja": "使用量+",
-        "de": "Nutzung+"
+        "zh": "用量速览Pro",
+        "zh-TW": "用量速覽Pro",
+        "ja": "使用量グランス Pro",
+        "de": "Nutzung Pro"
       },
       "file": "page/index.html",
       "icon": "page/icon.svg",

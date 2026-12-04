@@ -10,6 +10,7 @@
     tab: V.TABS.includes(params.get("tab")) ? params.get("tab") : "models",
     data: null,
     busy: false,
+    open: new Set(), // 账号页里展开了哪些账号/key
   };
   let lang = params.get("lang") || "zh";
 
@@ -97,11 +98,57 @@
     axis.replaceChildren(...labels.map((l) => el("span", "", l)));
   }
 
+  // 搜索页的附加块：Tavily 额度 + 搜索趋势迷你柱
+  function searchExtras() {
+    const t = V.text(lang);
+    const box = el("div", "extras");
+
+    const quotas = V.quotas(state.data, lang);
+    if (quotas.length) {
+      const card = el("section", "card");
+      card.append(el("h3", "", t.quota));
+      for (const q of quotas) {
+        const row = el("div", "quota-row" + (q.bad ? " bad" : ""));
+        row.append(el("span", "k mono", q.key), el("span", "v", q.text));
+        if (q.plan) row.append(el("span", "s", q.plan));
+        const bar = el("span", "bar");
+        const fill = el("i");
+        fill.style.width = Math.max(1, Math.round(q.share * 100)) + "%";
+        bar.append(fill);
+        row.append(bar);
+        if (!q.known && q.err) row.title = q.err;
+        card.append(row);
+      }
+      box.append(card);
+    }
+
+    const { bars, labels, bucket } = V.searchBars(state.data);
+    if (bars.length) {
+      const card = el("section", "card");
+      card.append(el("h3", "", `${t.searchTrend} · ${bucket === "hour" ? t.byHour : t.byDay}`));
+      const strip = el("div", "bars mini");
+      strip.append(
+        ...bars.map((b) => {
+          const i = el("i");
+          i.style.height = Math.max(2, Math.round(b.h * 100)) + "%";
+          i.title = b.title;
+          return i;
+        }),
+      );
+      const axis = el("div", "axis mini");
+      axis.append(...labels.map((l) => el("span", "", l)));
+      card.append(strip, axis);
+      box.append(card);
+    }
+    return box;
+  }
+
   function paintTable() {
-    const spec = V.table(state.data, state.tab, lang);
+    const spec = V.table(state.data, state.tab, lang, state.open);
     const panel = $("panel");
+    const extras = state.tab === "search" ? searchExtras() : null;
     if (!spec.rows.length) {
-      panel.replaceChildren(el("p", "empty", spec.empty));
+      panel.replaceChildren(...(extras ? [extras] : []), el("p", "empty", spec.empty));
       return;
     }
     const table = el("table");
@@ -120,6 +167,13 @@
         continue;
       }
       const tr = el("tr");
+      if (row.depth) tr.classList.add("depth1");
+      if (row.expandable) {
+        tr.classList.add("expandable", row.open ? "open" : "closed");
+        tr.dataset.key = row.key;
+        tr.tabIndex = 0;
+        tr.title = row.open ? "收起" : "展开";
+      }
       for (const cell of row.cells || []) {
         const td = el("td", cell.num ? "num" : "");
         if (cell.muted) td.classList.add("muted");
@@ -139,7 +193,7 @@
       tbody.append(tr);
     }
     table.append(thead, tbody);
-    panel.replaceChildren(table);
+    panel.replaceChildren(...(extras ? [extras] : []), table);
   }
 
   function paintFoot() {
@@ -211,6 +265,16 @@
     state.tab = tab;
     paintAll();
     $("panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+
+  // 账号页：点一行展开它的模型
+  $("panel").addEventListener("click", (e) => {
+    const tr = e.target.closest("tr.expandable");
+    if (!tr || !tr.dataset.key) return;
+    const key = tr.dataset.key;
+    if (state.open.has(key)) state.open.delete(key);
+    else state.open.add(key);
+    paintTable();
   });
 
   $("refresh").addEventListener("click", () => load({ refresh: true }));

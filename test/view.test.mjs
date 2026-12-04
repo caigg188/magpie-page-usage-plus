@@ -68,10 +68,10 @@ test("数字格式", () => {
 });
 
 test("语言：zh 前缀都当中文", () => {
-  assert.equal(V.text("zh").title, "用量+");
-  assert.equal(V.text("zh-TW").title, "用量+");
-  assert.equal(V.text("en").title, "Usage+");
-  assert.equal(V.text("ja").title, "Usage+");
+  assert.equal(V.text("zh").title, "用量速览Pro");
+  assert.equal(V.text("zh-TW").title, "用量速览Pro");
+  assert.equal(V.text("en").title, "Usage Glance Pro");
+  assert.equal(V.text("ja").title, "Usage Glance Pro");
 });
 
 test("磁贴四项，错误为 0 时不标红", () => {
@@ -126,4 +126,69 @@ test("空数据给空态文案而不是空表", () => {
   const spec = V.table({ models: [] }, "models", "zh");
   assert.equal(spec.rows.length, 0);
   assert.equal(spec.empty, "这段时间没有数据。");
+});
+
+test("账号页：默认收起，展开后多出模型行，key 与账号有不同副标题", () => {
+  const accounts = [
+    {
+      id: "codex",
+      name: "ChatGPT",
+      calls: 10,
+      nodes: [
+        {
+          id: "acct:a@x.com",
+          kind: "account",
+          label: "a@x.com",
+          calls: 10,
+          input: 100,
+          output: 50,
+          cost: 1.2,
+          errors: 0,
+          models: [{ name: "gpt-x", calls: 10, input: 100, output: 50, cost: 1.2, errors: 0 }],
+        },
+      ],
+    },
+    { id: "aj", name: "Aj 生图", calls: 3, nodes: [{ id: "key:56dc", kind: "key", label: "#56dc4874", calls: 3, input: 0, output: 0, cost: 0, errors: 0, models: [] }] },
+  ];
+  const cols = V.table({ accounts }, "accounts", "zh", new Set()).columns;
+  assert.equal(cols.length, 5);
+  const collapsed = V.table({ accounts }, "accounts", "zh", new Set());
+  assert.equal(collapsed.rows.filter((r) => r.cells).length, 2);
+  const open = V.table({ accounts }, "accounts", "zh", new Set(["codex|acct:a@x.com"]));
+  const modelRows = open.rows.filter((r) => r.depth === 1);
+  assert.equal(modelRows.length, 1);
+  assert.equal(modelRows[0].cells[0].text, "gpt-x");
+  const keyRow = open.rows.find((r) => r.cells && r.cells[0].text === "#56dc4874");
+  assert.equal(keyRow.cells[0].sub, "Key");
+  assert.equal(keyRow.expandable, false);
+});
+
+test("搜索迷你柱：按最大值归一，标签稀疏", () => {
+  const { bars, labels, bucket } = V.searchBars({
+    period: "today",
+    search: { series: [{ label: "00", calls: 1 }, { label: "01", calls: 2 }] },
+  });
+  assert.equal(bucket, "hour");
+  assert.equal(bars[1].h, 1);
+  assert.deepEqual(plain(labels), ["00", "01"]);
+});
+
+test("Tavily 额度文案：有上限、不限量、读不到", () => {
+  const rows = V.quotas(
+    {
+      search: {
+        tavily: [
+          { key: "tvly…1111", known: true, used: 2, limit: 1000, plan: "Researcher" },
+          { key: "tvly…2222", known: true, used: 5, unlimited: true },
+          { key: "tvly…3333", known: false, err: "Tavily 返回 401" },
+        ],
+      },
+    },
+    "zh",
+  );
+  assert.equal(rows[0].text, "2 / 1,000");
+  assert.equal(rows[0].plan, "Researcher");
+  assert.equal(rows[1].text, "5 已用 · 不限量");
+  assert.equal(rows[2].text, "读不到额度");
+  assert.equal(rows[2].bad, true);
 });

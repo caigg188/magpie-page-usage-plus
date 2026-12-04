@@ -4,7 +4,7 @@
 (() => {
   const TEXT = {
     zh: {
-      title: "用量+",
+      title: "用量速览Pro",
       today: "今天",
       d7: "7 天",
       d30: "30 天",
@@ -17,6 +17,15 @@
       image: "生图",
       models: "模型",
       providers: "供应商",
+      accounts: "账号",
+      account: "账号",
+      apiKey: "Key",
+      unnamed: "(账号未标注)",
+      quota: "Tavily 额度",
+      quotaUsed: "已用",
+      quotaUnlimited: "不限量",
+      quotaUnknown: "读不到额度",
+      searchTrend: "搜索趋势",
       since: "起始于",
       updated: "更新于",
       ofCalls: "的调用",
@@ -47,7 +56,7 @@
       retry: "重试",
     },
     en: {
-      title: "Usage+",
+      title: "Usage Glance Pro",
       today: "Today",
       d7: "7 days",
       d30: "30 days",
@@ -60,6 +69,15 @@
       image: "Images",
       models: "Models",
       providers: "Providers",
+      accounts: "Accounts",
+      account: "Account",
+      apiKey: "Key",
+      unnamed: "(account not recorded)",
+      quota: "Tavily quota",
+      quotaUsed: "used",
+      quotaUnlimited: "no limit",
+      quotaUnknown: "quota unavailable",
+      searchTrend: "Search trend",
       since: "Since",
       updated: "Updated",
       ofCalls: "of calls",
@@ -92,7 +110,7 @@
   };
 
   const PERIODS = ["today", "7d", "30d"];
-  const TABS = ["models", "providers", "search", "image", "mcp"];
+  const TABS = ["models", "providers", "accounts", "search", "image", "mcp"];
 
   function text(lang) {
     return String(lang || "").toLowerCase().startsWith("zh") ? TEXT.zh : TEXT.en;
@@ -209,7 +227,7 @@
   }
 
   // 表格：{columns:[{label,num}], rows:[{group}|{cells:[{text,num,mono,muted,bad,bar,sub}]}], empty}
-  function table(data, tab, lang) {
+  function table(data, tab, lang, open) {
     const t = text(lang);
     if (tab === "models") {
       const rows = Array.isArray(data?.models) ? data.models : [];
@@ -244,6 +262,62 @@
             { text: r.keys ? String(r.keys) : "—", num: true },
           ],
         })),
+        empty: t.empty,
+      };
+    }
+
+    if (tab === "accounts") {
+      const providers = Array.isArray(data?.accounts) ? data.accounts : [];
+      const opened = open && typeof open.has === "function" ? open : new Set();
+      const rows = [];
+      const max = Math.max(1, ...providers.flatMap((p) => p.nodes.map((n) => n.calls)));
+      for (const p of providers) {
+        rows.push({ group: `${p.name} · ${count(p.calls)} ${t.times}` });
+        for (const n of p.nodes) {
+          const key = `${p.id}|${n.id}`;
+          const isOpen = opened.has(key);
+          const label = n.kind === "unknown" ? t.unnamed : n.label;
+          rows.push({
+            key,
+            expandable: n.models.length > 0,
+            open: isOpen,
+            cells: [
+              {
+                text: label,
+                mono: n.kind === "key",
+                sub: n.kind === "key" ? t.apiKey : n.kind === "account" ? t.account : "",
+                bar: bar(n.calls, max),
+              },
+              { text: count(n.calls), num: true },
+              { text: count((n.input || 0) + (n.output || 0)), num: true },
+              { text: money(n.cost), num: true },
+              { text: count(n.errors), num: true, bad: n.errors > 0 },
+            ],
+          });
+          if (!isOpen) continue;
+          for (const m of n.models) {
+            rows.push({
+              depth: 1,
+              cells: [
+                { text: m.name, mono: true, muted: true },
+                { text: count(m.calls), num: true, muted: true },
+                { text: count((m.input || 0) + (m.output || 0)), num: true, muted: true },
+                { text: money(m.cost), num: true, muted: true },
+                { text: count(m.errors), num: true, muted: true, bad: m.errors > 0 },
+              ],
+            });
+          }
+        }
+      }
+      return {
+        columns: [
+          { label: t.account },
+          { label: t.calls, num: true },
+          { label: t.tokens, num: true },
+          { label: t.cost, num: true },
+          { label: t.errors, num: true },
+        ],
+        rows,
         empty: t.empty,
       };
     }
@@ -338,5 +412,43 @@
     };
   }
 
-  globalThis.UsagePlusView = { PERIODS, TABS, text, count, money, ms, pct, when, sinceText, tiles, kinds, bars, table };
+  // 搜索的迷你柱：今天按小时、7/30 天按天（服务端补了空桶）
+  function searchBars(data) {
+    const pts = Array.isArray(data?.search?.series) ? data.search.series : [];
+    const max = Math.max(1, ...pts.map((p) => Number(p.calls) || 0));
+    const every = pts.length <= 12 ? 1 : Math.ceil(pts.length / 8);
+    return {
+      bucket: data?.period === "today" ? "hour" : "day",
+      bars: pts.map((p) => ({
+        h: (Number(p.calls) || 0) / max,
+        calls: Number(p.calls) || 0,
+        title: `${p.label} · ${count(Number(p.calls) || 0)}`,
+      })),
+      labels: pts.map((p, i) => (i % every === 0 ? String(p.label ?? "") : "")),
+    };
+  }
+
+  // Tavily 每把 key 的额度
+  function quotas(data, lang) {
+    const t = text(lang);
+    const list = Array.isArray(data?.search?.tavily) ? data.search.tavily : [];
+    return list.map((q) => ({
+      key: q.key,
+      known: Boolean(q.known),
+      text: q.known
+        ? q.unlimited
+          ? `${q.used} ${t.quotaUsed} · ${t.quotaUnlimited}`
+          : `${count(q.used)} / ${count(q.limit)}`
+        : t.quotaUnknown,
+      plan: q.plan || "",
+      share: q.known && q.limit ? Math.min(1, q.used / q.limit) : 0,
+      bad: Boolean(q.usedUp) || !q.known,
+      err: q.err || "",
+    }));
+  }
+
+  globalThis.UsagePlusView = {
+    PERIODS, TABS, text, count, money, ms, pct, when, sinceText,
+    tiles, kinds, bars, table, searchBars, quotas,
+  };
 })();
