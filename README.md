@@ -9,11 +9,10 @@
 ## 装
 
 ```sh
-magpie plugin add /Users/you/myProjects/magpie-page-usage-plus   # 本地目录，改完代码立刻生效
-magpie plugin add npm:magpie-page-usage-plus                       # 从 npm 装（前缀 npm: 必需）
+magpie plugin add npm:magpie-page-usage-plus   # 前缀 npm: 必需，短名会去社区 registry 里找
 ```
 
-装完左侧栏 **插件** 组里出现「用量速览Pro」。改了插件代码后，在 magpie 里把它关一次再开（或按 ⌘R 重载窗口），宿主会重新加载。
+装完左侧栏 **插件** 组里出现「用量速览Pro」。没出现就把它关一次再开（或 ⌘R 重载窗口），宿主会重新加载。
 
 ## 长什么样
 
@@ -111,6 +110,7 @@ magpie plugin options magpie-page-usage-plus '{"port": 3491}'
 ```sh
 node --test test/*.test.mjs            # 32 个单测：聚合、脱敏、渲染逻辑
 node lib/server.mjs --port 3486        # 单独起服务，浏览器开 http://127.0.0.1:3486/?lang=zh&theme=light
+magpie plugin add "$PWD"               # 装本地这份代码，改完重开页面或 ⌘R
 ```
 
 单独起服务时拿不到 magpie 的主题变量，可以用 `?theme=dark|light&lang=zh` 指定；装进 magpie 后主题由窗口带过来。

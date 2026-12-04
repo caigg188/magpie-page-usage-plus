@@ -36,5 +36,5 @@ TZ=UTC node --test test/*.test.mjs
 
 ## 两种安装形态
 
-- 开发：`magpie plugin rm magpie-page-usage-plus && magpie plugin add /Users/caizg/myProjects/magpie-page-usage-plus`（改完 ⌘R 重载）
+- 开发：在仓库根目录 `magpie plugin rm magpie-page-usage-plus && magpie plugin add "$PWD"`（改完 ⌘R 重载）
 - 使用：`magpie plugin rm magpie-page-usage-plus && magpie plugin add npm:magpie-page-usage-plus`（`npm:` 前缀必需，短名会去社区 registry 解析）
