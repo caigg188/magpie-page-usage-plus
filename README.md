@@ -2,9 +2,9 @@
 
 在 magpie 窗口左侧栏加一个页面，把 **模型 / Agent / 供应商 / 账号 / 搜索渠道 / 生图 / MCP** 的用量放在一起看，周期是今天、7 天、30 天。
 
-![模型页](docs/shot-models.png)
+![模型页](https://cdn.jsdelivr.net/gh/caigg188/magpie-page-usage-plus@main/docs/shot-models.png)
 
-> 截图放在 `docs/`，在 GitHub 上能看；npm 与 magpie 的插件卡片只渲染文字。
+> 截图经 jsDelivr 提供，GitHub 与 npm 包页都能显示。
 
 ## 装
 
@@ -31,8 +31,8 @@ magpie plugin add magpie-page-usage-plus                          # 发布到 np
 | 生图 | 按「渠道 + 模型」列次数、失败、耗时，外加成功率与趋势 | 次数 |
 | MCP | 按服务器分组，每个工具的调用、失败、耗时 | 次数 |
 
-![搜索页](docs/shot-search.png)
-![Agent 页](docs/shot-agents.png)
+![搜索页](https://cdn.jsdelivr.net/gh/caigg188/magpie-page-usage-plus@main/docs/shot-search.png)
+![Agent 页](https://cdn.jsdelivr.net/gh/caigg188/magpie-page-usage-plus@main/docs/shot-agents.png)
 
 ## 为什么不是一个纯页面插件
 
