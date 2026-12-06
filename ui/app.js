@@ -1,4 +1,4 @@
-// 真界面的接线：读 /api/data，画磁贴、类目卡、时序柱和表格。
+// 真界面的接线：先画用量汇总，再补类目计数和当前页签的明细。
 // 主题由带路页通过查询参数带过来（沙盒 frame 没有 localStorage，也不持久化选择）。
 (() => {
   const V = globalThis.UsagePlusView;
@@ -6,13 +6,26 @@
   const params = new URLSearchParams(location.search);
 
   const state = {
+    page: params.get("page") === "balances" ? "balances" : "usage",
     period: V.PERIODS.includes(params.get("period")) ? params.get("period") : "today",
     tab: V.TABS.includes(params.get("tab")) ? params.get("tab") : "models",
     data: null,
-    busy: false,
     open: new Set(), // 账号页里展开了哪些账号/key
   };
-  let lang = params.get("lang") || "zh";
+  const sections = new Map(V.PERIODS.map((period) => [period, new Map()]));
+  const balanceParts = { main: {}, search: {} };
+  const detailTabs = new Set(["search", "mcp", "image"]);
+  const pageScroll = new Map();
+  const kindButtons = new Map();
+  let navigation = null;
+  let switchError = "";
+  let lastUsagePaint = {};
+  let lastBalancePaint = [];
+  const trend = { series: null, period: "", points: [], active: null, pinned: null };
+  const annual = { year: new Date().getFullYear(), years: new Map(), near: false, recheck: false };
+  const ANNUAL_PRELOAD_PX = 120;
+  const REFRESH_MS = 60_000;
+  const lang = params.get("lang") || "zh";
 
   // 主题：带路页把 magpie 的 --magpie-* 值塞进 ?t=，这里原样写回 :root
   function applyTheme() {
@@ -40,6 +53,73 @@
       const key = el.dataset.t;
       if (t[key]) el.textContent = t[key];
     });
+    $("refresh").title = t.refresh;
+  }
+
+  function readMeta(name) {
+    return document.querySelector(`meta[name="usage-plus-${name}"]`)?.content || "";
+  }
+
+  function paintHeaderTime(value, label) {
+    const at = new Date(value ?? "");
+    const foot = $("foot");
+    const dateTime = Number.isFinite(at.getTime()) ? at.toISOString() : "";
+    if (foot.dataset.updated === dateTime) return;
+    foot.dataset.updated = dateTime;
+    if (!dateTime) {
+      foot.textContent = V.text(lang).notUpdated;
+      return;
+    }
+    const two = (n) => String(n).padStart(2, "0");
+    const clock = `${two(at.getMonth() + 1)}/${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+    const time = el("time", "", clock);
+    time.dateTime = dateTime;
+    time.title = at.toLocaleString(document.documentElement.lang);
+    foot.replaceChildren(`${label} `, time);
+  }
+
+  function setupHeader() {
+    const version = readMeta("version");
+    if (version) {
+      $("version").textContent = `v${version}`;
+      $("version").hidden = false;
+    }
+    const repository = readMeta("repository");
+    if (!repository) return;
+    const link = $("repoLink");
+    link.href = repository;
+    link.hidden = false;
+    const address = $("repoAddress");
+    address.value = repository;
+    address.setAttribute("aria-label", V.text(lang).repoAddress);
+    if (window.top === window) return;
+
+    link.addEventListener("click", async (event) => {
+      event.preventDefault();
+      // The desktop sandbox blocks popups. The local service can open its
+      // fixed repository URL while leaving the plugin page in place.
+      const direct = location.pathname === "/" && ["127.0.0.1", "localhost"].includes(location.hostname);
+      const token = readMeta("balance-token");
+      if (direct && token) {
+        try {
+          const response = await fetch("./api/repository", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+          if (response.ok) {
+            address.hidden = true;
+            return;
+          }
+        } catch {
+          // Leave the address available to copy if the native opener fails.
+        }
+      }
+      address.hidden = false;
+      address.focus();
+      address.select();
+    });
+    address.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      address.hidden = true;
+      link.focus();
+    });
   }
 
   function el(tag, cls, txt) {
@@ -51,10 +131,14 @@
 
   function paintTiles() {
     const box = $("tiles");
+    const [calls, errors, tokens, cost] = V.tiles(state.data, lang);
     box.replaceChildren(
-      ...V.tiles(state.data, lang).map((tile) => {
+      ...[cost, calls, tokens, errors].map((tile) => {
         const d = el("div", "tile" + (tile.bad ? " bad" : ""));
-        d.append(el("div", "k", tile.label), el("div", "v", tile.value));
+        d.dataset.metric = tile.key;
+        const value = el("div", "v", tile.value);
+        if (tile.value !== "—") value.title = tile.value;
+        d.append(el("div", "k", tile.label), value);
         if (tile.sub) d.append(el("div", "s", tile.sub));
         return d;
       }),
@@ -63,39 +147,164 @@
 
   function paintKinds() {
     const box = $("kinds");
-    box.replaceChildren(
-      ...V.kinds(state.data, lang).map((k) => {
-        const b = el("button", "kind" + (state.tab === k.key ? " on" : ""));
-        b.type = "button";
-        b.dataset.tab = k.key;
-        b.append(el("div", "k", k.label), el("div", "v", k.value));
-        if (k.sub) b.append(el("div", "s", k.sub));
-        return b;
-      }),
-    );
+    const [search, mcp, image] = V.kinds(state.data, lang);
+    for (const kind of [search, image, mcp]) {
+      let button = kindButtons.get(kind.key);
+      if (!button) {
+        button = el("button", "kind");
+        button.type = "button";
+        button.dataset.tab = kind.key;
+        button.append(el("div", "k", kind.label), el("div", "v"));
+        kindButtons.set(kind.key, button);
+        box.append(button);
+      }
+      button.classList.toggle("on", state.tab === kind.key);
+      if (button.lastChild.textContent !== kind.value) button.lastChild.textContent = kind.value;
+      if (button.title !== kind.sub) button.title = kind.sub;
+    }
   }
 
   function paintChart() {
+    const series = state.data?.series;
+    if (trend.series === series && trend.period === state.period) return;
+
     const t = V.text(lang);
     const bucket = state.data?.bucket;
-    $("cap").textContent = bucket ? `${t.calls} · ${bucket === "hour" ? t.byHour : t.byDay}` : "";
-    const { bars, labels } = V.bars(state.data);
+    $("cap").textContent = t.callTrend;
+    const label = bucket ? (bucket === "hour" ? t.byHour : t.byDay) : "";
+    const { bars, labels, start } = V.bars(state.data, lang);
+    $("trendMeta").textContent = [label, start].filter(Boolean).join(" · ");
     const box = $("bars");
     const axis = $("axis");
-    if (!bars.length) {
-      box.replaceChildren();
-      axis.replaceChildren();
-      return;
+    const focused = box.contains(document.activeElement);
+    const previous = box.querySelector('[tabindex="0"]');
+    const samePeriod = trend.period === state.period;
+    const tabIndex = samePeriod && previous ? Math.min(Number(previous.dataset.index), bars.length - 1) : 0;
+    const pinned = samePeriod && trend.pinned ? Number(trend.pinned.dataset.index) : -1;
+
+    hideChartTip();
+    trend.series = series;
+    trend.period = state.period;
+    trend.points = bars;
+    box.replaceChildren(...bars.map((point, index) => {
+      const variant = point.calls === 0 ? " zero" : point.h === 1 ? " peak" : "";
+      const button = el("button", "chart-bar" + variant);
+      button.type = "button";
+      button.tabIndex = index === tabIndex ? 0 : -1;
+      button.dataset.index = String(index);
+      button.style.setProperty("--bar-height", Math.max(2, Math.round(point.h * 100)) + "%");
+      button.setAttribute("aria-label", point.title);
+      return button;
+    }));
+    axis.replaceChildren(...labels.map((item) => el("span", "", bucket === "hour" && /^\d{2}$/.test(item) ? `${item}:00` : item)));
+    if (focused && samePeriod) box.children[tabIndex]?.focus({ preventScroll: true });
+    if (box.children[pinned]) {
+      trend.pinned = box.children[pinned];
+      showChartTip(trend.pinned);
     }
-    box.replaceChildren(
-      ...bars.map((b) => {
-        const col = el("i");
-        col.style.height = Math.max(2, Math.round(b.h * 100)) + "%";
-        col.title = b.title;
-        return col;
-      }),
-    );
-    axis.replaceChildren(...labels.map((l) => el("span", "", l)));
+  }
+
+  function placeChartTip() {
+    if (!trend.active) return;
+    const tip = $("chartTip");
+    const frame = $("chartBox").getBoundingClientRect();
+    const bar = trend.active.getBoundingClientRect();
+    const { width, height } = tip.getBoundingClientRect();
+    const left = bar.left - frame.left + (bar.width - width) / 2;
+    const top = bar.top - frame.top - height - 8;
+    const bound = (position, max) => Math.max(8, Math.min(position, max));
+    tip.style.setProperty("--tip-left", `${bound(left, frame.width - width - 8)}px`);
+    tip.style.setProperty("--tip-top", `${bound(top, frame.height - height - 8)}px`);
+  }
+
+  function showChartTip(button) {
+    const point = trend.points[Number(button?.dataset.index)];
+    if (!point || trend.active === button) return;
+    const tip = $("chartTip");
+    const grids = el("div", "chart-tip-grid");
+    for (const [rows, className] of [[point.details, ""], [point.tokens, " chart-tip-tokens"]]) {
+      const terms = el("dl", `chart-tip-metrics${className}`);
+      for (const { label, value } of rows) {
+        const pair = el("div");
+        pair.append(el("dt", "", label), el("dd", "", value));
+        terms.append(pair);
+      }
+      grids.append(terms);
+    }
+    tip.replaceChildren(el("div", "chart-tip-title", point.period), grids);
+    if (point.note) tip.append(el("p", "chart-tip-note", point.note));
+    trend.active?.classList.remove("is-active");
+    trend.active = button;
+    button.classList.add("is-active");
+    tip.hidden = false;
+    placeChartTip();
+  }
+
+  function hideChartTip() {
+    trend.active?.classList.remove("is-active");
+    trend.active = null;
+    trend.pinned = null;
+    $("chartTip").hidden = true;
+  }
+
+  function bindChart() {
+    const box = $("bars");
+    const barOf = (e) => e.target.closest(".chart-bar");
+    box.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch") return;
+      if (e.pointerType === "mouse") trend.pinned = null;
+      showChartTip(barOf(e));
+    });
+    $("chartBox").addEventListener("pointerleave", () => {
+      if (!trend.pinned && !trend.active?.matches(":focus-visible")) hideChartTip();
+    });
+    box.addEventListener("pointerup", (e) => {
+      if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+      const button = barOf(e);
+      if (!button) return;
+      if (trend.pinned === button) return hideChartTip();
+      trend.pinned = button;
+      showChartTip(button);
+    });
+    box.addEventListener("click", (e) => {
+      if (e.detail === 0) showChartTip(barOf(e));
+    });
+    box.addEventListener("focusin", (e) => {
+      const button = barOf(e);
+      if (!button) return;
+      const previous = box.querySelector('[tabindex="0"]');
+      if (previous) previous.tabIndex = -1;
+      button.tabIndex = 0;
+      if (trend.pinned !== button) trend.pinned = null;
+      showChartTip(button);
+    });
+    box.addEventListener("focusout", (e) => {
+      if (!trend.pinned && !box.contains(e.relatedTarget)) hideChartTip();
+    });
+    box.addEventListener("keydown", (e) => {
+      const button = barOf(e);
+      if (!button) return;
+      const index = Number(button.dataset.index);
+      const last = box.children.length - 1;
+      let next;
+      switch (e.key) {
+        case "ArrowLeft": next = Math.max(0, index - 1); break;
+        case "ArrowRight": next = Math.min(last, index + 1); break;
+        case "Home": next = 0; break;
+        case "End": next = last; break;
+        default: return;
+      }
+      e.preventDefault();
+      box.children[next].focus({ preventScroll: true });
+      showChartTip(box.children[next]);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (trend.active && !$("chartBox").contains(e.target)) hideChartTip();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && trend.active) hideChartTip();
+    });
+    window.addEventListener("resize", placeChartTip);
   }
 
   // 搜索页的附加块：Tavily 额度 + 搜索趋势迷你柱
@@ -189,8 +398,14 @@
   }
 
   function paintTable() {
-    const spec = V.table(state.data, state.tab, lang, state.open);
     const panel = $("panel");
+    const section = detailTabs.has(state.tab) ? state.tab : "overview";
+    const current = slot(state.period, section);
+    if (!current.data && !current.error) {
+      panel.replaceChildren(el("p", "empty", V.text(lang).loading));
+      return;
+    }
+    const spec = V.table(state.data, state.tab, lang, state.open);
     const extras =
       state.tab === "search" ? searchExtras() : state.tab === "image" ? imageExtras() : null;
     if (!spec.rows.length) {
@@ -219,7 +434,8 @@
         tr.classList.add("expandable", row.open ? "open" : "closed");
         tr.dataset.key = row.key;
         tr.tabIndex = 0;
-        tr.title = row.open ? "收起" : "展开";
+        tr.setAttribute("aria-expanded", String(row.open));
+        tr.title = row.open ? V.text(lang).collapse : V.text(lang).expand;
       }
       for (const cell of row.cells || []) {
         const td = el("td", cell.num ? "num" : "");
@@ -229,13 +445,6 @@
         const main = el("span", cell.mono ? "mono" : "", cell.text);
         td.append(main);
         if (cell.sub) td.append(el("span", "sub", cell.sub));
-        if (cell.bar > 0) {
-          const bar = el("span", "bar");
-          const fill = el("i");
-          fill.style.width = Math.max(2, Math.round(cell.bar * 100)) + "%";
-          bar.append(fill);
-          td.append(bar);
-        }
         tr.append(td);
       }
       tbody.append(tr);
@@ -246,93 +455,396 @@
 
   function paintFoot() {
     const d = state.data;
-    const t = V.text(lang);
-    const at = d?.generatedAt ? new Date(d.generatedAt) : null;
-    const clock = at
-      ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}:${String(at.getSeconds()).padStart(2, "0")}`
-      : "";
-    $("foot").textContent = d ? `${t.updated} ${clock} · magpie ${d.gateway || ""}` : "";
+    paintHeaderTime(d?.ok ? d.generatedAt : null, V.text(lang).dataUpdated);
     const warn = $("warn");
     const list = Array.isArray(d?.warnings) ? d.warnings.filter(Boolean) : [];
     warn.hidden = list.length === 0;
-    warn.textContent = list.join(" · ");
+    const message = list.join(" · ");
+    if (warn.textContent !== message) warn.textContent = message;
   }
 
-  function paintAll() {
-    $("since").textContent = V.sinceText(state.data, lang);
+  function paintUsageSelection() {
+    const t = V.text(lang);
+    $("usageTitle").textContent = { today: t.usageToday, "7d": t.usageWeek, "30d": t.usageMonth }[state.period];
     $("periods").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.period === state.period)));
     $("tabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === state.tab)));
-    paintTiles();
-    paintKinds();
-    paintChart();
-    paintTable();
-    paintFoot();
   }
 
-  async function load({ refresh = false } = {}) {
-    if (state.busy) return;
-    state.busy = true;
-    $("refresh").classList.add("spin");
-    try {
-      const q = new URLSearchParams({ period: state.period });
-      if (refresh) q.set("refresh", "1");
-      const res = await fetch(`/api/data?${q}`, { cache: "no-store" });
-      const data = await res.json();
-      if (data && data.error && !data.totals) throw new Error(data.error);
-      state.data = data;
-    } catch (err) {
-      const warn = $("warn");
-      warn.hidden = false;
-      warn.textContent = `${V.text(lang).failedLoad}：${err?.message || err}`;
-    } finally {
-      state.busy = false;
-      $("refresh").classList.remove("spin");
-    }
-    paintAll();
+  function slot(period, section) {
+    const current = sections.get(period);
+    if (!current.has(section)) current.set(section, {});
+    return current.get(section);
   }
+
+  function paintBusy() {
+    const { page, period, tab } = state;
+    const pending = page === "balances"
+      ? balanceParts.main.pending || balanceParts.search.pending
+      : slot(period, "overview").pending || (detailTabs.has(tab) && slot(period, tab).pending) ||
+        (tab === "search" && slot(period, "tavily").pending);
+    $("refresh").classList.toggle("spin", Boolean(navigation || pending));
+    const status = $("switchStatus");
+    const words = V.text(lang);
+    const message = switchError ? words.switchFailed : navigation ? words.switching : "";
+    if (status.textContent !== message) status.textContent = message;
+    status.title = switchError;
+    status.toggleAttribute("data-error", Boolean(switchError));
+  }
+
+  function renderUsage() {
+    const { period, tab } = state;
+    const overview = slot(period, "overview");
+    const counts = slot(period, "counts").data?.counts;
+    const search = slot(period, "search");
+    const mcp = slot(period, "mcp");
+    const image = slot(period, "image");
+    const tavily = slot(period, "tavily");
+    const detail = detailTabs.has(tab) ? slot(period, tab) : null;
+    const visible = [overview, detail, tab === "search" ? tavily : null].filter(Boolean);
+    const table = detail || overview;
+    const quota = tab === "search" ? tavily.data : undefined;
+    state.data = {
+      ...overview.data,
+      period,
+      counts: {
+        search: search.data?.counts.search ?? counts?.search,
+        mcp: mcp.data?.counts.mcp ?? counts?.mcp,
+        image: image.data?.counts.image,
+      },
+      search: { ...search.data?.search, tavily: tavily.data?.tavily },
+      mcp: mcp.data?.mcp,
+      image: image.data?.image,
+      warnings: visible.flatMap((part) => [part.error, ...(part.data?.warnings || [])]).filter(Boolean),
+    };
+    const newPeriod = lastUsagePaint.period !== period;
+    const newTab = lastUsagePaint.tab !== tab;
+    if (newPeriod || newTab) paintUsageSelection();
+    if (newPeriod || lastUsagePaint.overview !== overview.data) {
+      paintTiles();
+      paintChart();
+    }
+    paintKinds();
+    if (newPeriod || newTab || lastUsagePaint.table !== table.data || lastUsagePaint.quota !== quota ||
+        lastUsagePaint.tableError !== Boolean(table.error && !table.data)) paintTable();
+    paintFoot();
+    lastUsagePaint = { period, tab, overview: overview.data, table: table.data, quota, tableError: Boolean(table.error && !table.data) };
+  }
+
+  function render() {
+    if (state.page === "usage") renderUsage();
+    else paintBalances();
+    paintBusy();
+  }
+
+  function pull(period, section, { refresh = false, reuse = false } = {}) {
+    const part = slot(period, section);
+    if (part.pending) return part.pending;
+    if (reuse && !refresh && !part.error && part.data && Date.now() - part.at < REFRESH_MS) return part.data;
+    const query = new URLSearchParams({ period, section });
+    if (refresh) query.set("refresh", "1");
+    part.error = "";
+    part.pending = fetchJSON(`./api/data?${query}`)
+      .then((data) => {
+        if ((section === "overview" && data.ok === false) || (detailTabs.has(section) && data.counts?.[section] === null)) {
+          throw new Error(data.warnings?.join(" · ") || V.text(lang).failedLoad);
+        }
+        part.data = data;
+        part.at = Date.now();
+      })
+      .catch((err) => {
+        part.error = `${V.text(lang).failedLoad}：${err?.message || err}`;
+      })
+      .finally(() => {
+        part.pending = null;
+        if (state.page === "usage" && period === state.period) render();
+      });
+    paintBusy();
+    return part.pending;
+  }
+
+  function loadTab(period, options) {
+    if (detailTabs.has(state.tab)) pull(period, state.tab, options);
+    if (state.tab === "search") pull(period, "tavily", options);
+  }
+
+  function loadBackground(period, options) {
+    if (state.page !== "usage" || period !== state.period || document.hidden) return;
+    pull(period, "counts", options);
+    if (state.tab !== "image") pull(period, "image", options);
+  }
+
+  async function loadUsage(options = {}) {
+    const { period } = state;
+    await pull(period, "overview", options);
+    if (state.page !== "usage" || period !== state.period) return;
+    observeAnnualHeatmap();
+    loadTab(period, options);
+    // 交还浏览器后再查类目卡的计数，不与首屏汇总争抢网关。
+    setTimeout(() => loadBackground(period, options), 0);
+  }
+
+  async function fetchJSON(path, headers) {
+    const res = await fetch(path, { cache: "no-store", headers });
+    const data = await res.json();
+    if (!res.ok || data?.error || !data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error(data?.error || String(res.status));
+    }
+    return data;
+  }
+
+  function paintAnnualHeatmap() {
+    const { year, years, view } = annual;
+    const part = years.get(year);
+    view.update({
+      year,
+      loading: Boolean(part?.pending),
+      payload: part?.pending ? undefined : part?.payload,
+      error: part?.error,
+    });
+  }
+
+  function pullAnnualHeatmap(year, refresh = false) {
+    annual.year = year;
+    const part = annual.years.get(year) || {};
+    annual.years.set(year, part);
+    if (!part.pending) {
+      const query = new URLSearchParams({ year });
+      if (refresh) query.set("refresh", "1");
+      const token = readMeta("balance-token");
+      part.error = false;
+      part.pending = fetchJSON(`./api/usage/annual?${query}`, token ? { Authorization: `Bearer ${token}` } : undefined)
+        .then((payload) => { part.payload = payload; })
+        .catch(() => { part.error = true; })
+        .finally(() => {
+          part.pending = null;
+          if (state.page === "usage" && annual.year === year) paintAnnualHeatmap();
+        });
+    }
+    paintAnnualHeatmap();
+  }
+
+  function annualIsNear() {
+    if (!annual.near || state.page !== "usage" || document.hidden) return false;
+    const { top, bottom } = $("annualHeatmap").getBoundingClientRect();
+    return top < window.innerHeight + ANNUAL_PRELOAD_PX && bottom > 0;
+  }
+
+  function startAnnualHeatmap() {
+    if (annualIsNear() && (annual.recheck || !annual.years.has(annual.year))) {
+      annual.recheck = false;
+      pullAnnualHeatmap(annual.year);
+    }
+  }
+
+  function observeAnnualHeatmap() {
+    if (annual.view) return;
+    const root = $("annualHeatmap");
+    annual.view = globalThis.UsagePlusAnnualHeatmap.mountAnnualHeatmap(root, {
+      initialYear: annual.year,
+      onYearChange: pullAnnualHeatmap,
+      onRetry: pullAnnualHeatmap,
+      locale: lang,
+    });
+    const observer = new IntersectionObserver((entries) => {
+      annual.near = entries.at(-1).isIntersecting;
+      startAnnualHeatmap();
+    }, { rootMargin: `0px 0px ${ANNUAL_PRELOAD_PX}px` });
+    observer.observe(root);
+  }
+
+  function paintBalances() {
+    const { main, search } = balanceParts;
+    const times = [...(main.data?.items || []), ...(search.data?.items || [])]
+      .filter((item) => item.status === "available" || item.status === "stale")
+      .map((item) => Date.parse(item.readAt))
+      .filter(Number.isFinite);
+    paintHeaderTime(times.length ? Math.max(...times) : null, V.text(lang).dataUpdated);
+    const props = [main.data, search.data, main.error, search.error, !main.data && Boolean(main.pending), !search.data && Boolean(search.pending)];
+    if (props.every((value, index) => value === lastBalancePaint[index])) return;
+    lastBalancePaint = props;
+    globalThis.UsagePlusBalances.paint({
+      panel: $("balancePanel"),
+      coverage: $("balanceCoverage"),
+      snapshot: main.data,
+      search: { ...search.data, loading: !search.data && Boolean(search.pending), error: search.error },
+      loading: !main.data && Boolean(main.pending),
+      error: main.error,
+      lang,
+    });
+  }
+
+  function pullBalances(section, { refresh = false, reuse = false } = {}) {
+    const part = balanceParts[section];
+    if (part.pending) return part.pending;
+    if (reuse && !refresh && !part.error && part.data && Date.now() - part.at < REFRESH_MS) return part.data;
+    const query = new URLSearchParams();
+    if (section === "search") query.set("section", "search");
+    if (refresh) query.set("refresh", "1");
+    const token = readMeta("balance-token");
+    part.error = "";
+    part.pending = fetchJSON(`./api/balances?${query}`, { Authorization: `Bearer ${token || ""}` })
+      .then((data) => {
+        if (data?.ok === false && part.data?.ok) throw new Error("Balance source unavailable");
+        part.data = data;
+        part.at = Date.now();
+      })
+      .catch((err) => {
+        part.error = err?.message || String(err);
+      })
+      .finally(() => {
+        part.pending = null;
+        if (state.page === "balances") render();
+      });
+    paintBusy();
+    return part.pending;
+  }
+
+  function loadActive(options) {
+    if (state.page === "usage") return loadUsage(options);
+    pullBalances("main", options);
+    pullBalances("search", options);
+  }
+
+  function showPage() {
+    $("usagePage").hidden = state.page !== "usage";
+    $("balancesPage").hidden = state.page !== "balances";
+    $("pages").querySelectorAll("button").forEach((button) => {
+      const active = button.dataset.page === state.page;
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    render();
+    if (state.page === "usage" && annual.view) paintAnnualHeatmap();
+    if (state.page === "balances" && annual.view) annual.recheck = true;
+  }
+
+  function commitNavigation(target) {
+    const pageChanged = target.page !== state.page;
+    const periodChanged = target.period !== state.period;
+    if (pageChanged) pageScroll.set(state.page, window.scrollY);
+    state.page = target.page;
+    state.period = target.period;
+    state.tab = target.tab;
+    navigation = null;
+    if (pageChanged) {
+      hideChartTip();
+      showPage();
+      window.scrollTo(0, pageScroll.get(state.page) || 0);
+      startAnnualHeatmap();
+    } else {
+      render();
+    }
+    if (target.alignPanel) $("tabs").scrollIntoView({ block: "nearest" });
+    if (pageChanged || periodChanged) loadActive({ reuse: true });
+    else if (state.page === "usage") loadTab(state.period, { reuse: true });
+  }
+
+  async function navigate(selection, alignPanel = false) {
+    const target = { page: state.page, period: state.period, tab: state.tab, ...selection, alignPanel };
+    switchError = "";
+    if (target.page === state.page && target.period === state.period && target.tab === state.tab) {
+      navigation = null;
+      paintBusy();
+      if (alignPanel) $("tabs").scrollIntoView({ block: "nearest" });
+      return;
+    }
+
+    const { page, period, tab } = target;
+    const summary = slot(period, "overview");
+    const detail = detailTabs.has(tab) ? slot(period, tab) : null;
+    if (page === "balances" ? balanceParts.main.data?.ok : summary.data && (!detail || detail.data)) {
+      commitNavigation(target);
+      return;
+    }
+
+    // Keep the last complete view selected while the destination loads.
+    navigation = target;
+    paintBusy();
+    const options = { reuse: true };
+    if (page === "balances") {
+      const request = pullBalances("main", options);
+      pullBalances("search", options);
+      await request;
+    } else {
+      await pull(period, "overview", options);
+      if (navigation !== target) return;
+      if (summary.data && detail) await pull(period, tab, options);
+    }
+    if (navigation !== target) return;
+
+    const failed = page === "balances"
+      ? !balanceParts.main.data?.ok && (balanceParts.main.error || V.text(lang).failedLoad)
+      : (!summary.data && summary.error) || (detail && !detail.data && detail.error);
+    if (failed) {
+      navigation = null;
+      switchError = failed;
+      paintBusy();
+      return;
+    }
+    commitNavigation(target);
+  }
+
+  $("pages").addEventListener("click", (e) => {
+    const page = e.target.closest("button")?.dataset.page;
+    if (page) navigate({ page });
+  });
 
   $("periods").addEventListener("click", (e) => {
     const p = e.target.closest("button")?.dataset.period;
-    if (!p || p === state.period) return;
-    state.period = p;
-    paintAll();
-    load();
+    if (p) navigate({ period: p });
   });
 
   $("tabs").addEventListener("click", (e) => {
     const tab = e.target.closest("button")?.dataset.tab;
-    if (!tab || tab === state.tab) return;
-    state.tab = tab;
-    paintAll();
+    if (tab) navigate({ tab });
   });
 
   // 类目卡就是页签的快捷方式
   $("kinds").addEventListener("click", (e) => {
     const tab = e.target.closest("button")?.dataset.tab;
-    if (!tab) return;
-    state.tab = tab;
-    paintAll();
-    $("panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (tab) navigate({ tab }, true);
   });
 
   // 账号页：点一行展开它的模型
-  $("panel").addEventListener("click", (e) => {
+  function toggleAccount(e) {
     const tr = e.target.closest("tr.expandable");
     if (!tr || !tr.dataset.key) return;
     const key = tr.dataset.key;
     if (state.open.has(key)) state.open.delete(key);
     else state.open.add(key);
     paintTable();
+    if (e.type === "keydown") {
+      [...$("panel").querySelectorAll("tr.expandable")].find((row) => row.dataset.key === key)?.focus();
+    }
+  }
+  $("panel").addEventListener("click", toggleAccount);
+  $("panel").addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.expandable")) {
+      e.preventDefault();
+      toggleAccount(e);
+    }
   });
 
-  $("refresh").addEventListener("click", () => load({ refresh: true }));
+  $("refresh").addEventListener("click", () => {
+    switchError = "";
+    loadActive({ refresh: true });
+    if (annualIsNear()) pullAnnualHeatmap(annual.year, true);
+  });
 
   // 页面看得见的时候每分钟刷一次
   setInterval(() => {
-    if (!document.hidden) load();
-  }, 60_000);
+    if (!document.hidden && !navigation) loadActive();
+  }, REFRESH_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && annual.view) annual.recheck = true;
+    if (!document.hidden && !navigation) loadActive({ reuse: true });
+    startAnnualHeatmap();
+  });
 
   applyTheme();
   words();
-  load();
+  setupHeader();
+  bindChart();
+  loadActive({ reuse: true });
+  showPage();
 })();

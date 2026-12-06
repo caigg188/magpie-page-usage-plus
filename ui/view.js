@@ -5,6 +5,21 @@
   const TEXT = {
     zh: {
       title: "用量速览Pro",
+      usagePageNav: "用量总览",
+      balancesPageNav: "渠道余额",
+      balancePageTitle: "剩余额度",
+      usageToday: "今日用量",
+      usageWeek: "近 7 天用量",
+      usageMonth: "近 30 天用量",
+      callTrend: "调用趋势",
+      totalCost: "总费用",
+      costSource: "Magpie 计价",
+      refresh: "刷新",
+      dataUpdated: "数据更新于",
+      notUpdated: "暂无更新时间",
+      repoAddress: "GitHub 仓库地址",
+      expand: "展开",
+      collapse: "收起",
       today: "今天",
       d7: "7 天",
       d30: "30 天",
@@ -32,12 +47,13 @@
       successRate: "成功率",
       ok: "成功",
       since: "起始于",
-      updated: "更新于",
       ofCalls: "的调用",
-      perCall: "每次",
       input: "输入",
       output: "输出",
       cacheRead: "缓存读",
+      chartCache: "缓存命中",
+      chartTokenTotal: "总 Token",
+      chartCachePartial: "部分调用未报告缓存",
       failed: "失败",
       avgMs: "平均耗时",
       last: "最近",
@@ -57,11 +73,28 @@
       unused: "未使用",
       times: "次",
       loading: "读取中…",
+      switching: "正在切换…",
+      switchFailed: "切换失败，已保留当前内容",
       failedLoad: "读取用量失败",
       retry: "重试",
     },
     en: {
       title: "Usage Glance Pro",
+      usagePageNav: "Usage overview",
+      balancesPageNav: "Channel balances",
+      balancePageTitle: "Remaining balance",
+      usageToday: "Today's usage",
+      usageWeek: "Usage over 7 days",
+      usageMonth: "Usage over 30 days",
+      callTrend: "Call trend",
+      totalCost: "Total cost",
+      costSource: "Magpie pricing",
+      refresh: "Refresh",
+      dataUpdated: "Data updated",
+      notUpdated: "No update yet",
+      repoAddress: "GitHub repository URL",
+      expand: "Expand",
+      collapse: "Collapse",
       today: "Today",
       d7: "7 days",
       d30: "30 days",
@@ -89,12 +122,13 @@
       successRate: "Success rate",
       ok: "ok",
       since: "Since",
-      updated: "Updated",
       ofCalls: "of calls",
-      perCall: "per call",
       input: "in",
       output: "out",
       cacheRead: "cache read",
+      chartCache: "Cache hits",
+      chartTokenTotal: "Total tokens",
+      chartCachePartial: "Some calls did not report cache reads",
       failed: "Failed",
       avgMs: "Avg time",
       last: "Last",
@@ -114,6 +148,8 @@
       unused: "unused",
       times: "calls",
       loading: "Loading…",
+      switching: "Switching…",
+      switchFailed: "Couldn't switch. Showing previous data.",
       failedLoad: "Couldn't read usage",
       retry: "Try again",
     },
@@ -155,7 +191,9 @@
   function pct(part, whole) {
     if (!whole) return "0%";
     const p = (part / whole) * 100;
-    return (p < 1 && p > 0 ? p.toFixed(1) : Math.round(p)) + "%";
+    if (p > 0 && p < 0.01) return "<0.01%";
+    const digits = p > 0 && p < 0.1 ? 2 : p > 0 && p < 1 ? 1 : 0;
+    return `${p.toFixed(digits)}%`;
   }
 
   // ISO → "12-04 15:01"（本地时间，窗口在哪就按哪）
@@ -190,16 +228,16 @@
     if (output) sub.push(`${t.output} ${count(output)}`);
     if (cache) sub.push(`${t.cacheRead} ${count(cache)}`);
     return [
-      { key: "calls", label: t.calls, value: count(calls), sub: "" },
+      { key: "calls", label: t.calls, value: data?.totals ? count(calls) : "—", sub: "" },
       {
         key: "errors",
         label: t.errors,
-        value: count(errors),
+        value: data?.totals ? count(errors) : "—",
         sub: calls ? `${pct(errors, calls)} ${t.ofCalls}` : "",
         bad: errors > 0,
       },
-      { key: "tokens", label: t.tokens, value: count(input + output), sub: sub.join(" · ") },
-      { key: "cost", label: t.cost, value: money(cost), sub: calls ? `${money(cost / calls)} ${t.perCall}` : "" },
+      { key: "tokens", label: t.tokens, value: data?.totals ? count(input + output) : "—", sub: sub.join(" · ") },
+      { key: "cost", label: t.totalCost, value: data?.totals ? money(cost) : "—", sub: data?.totals ? t.costSource : "" },
     ];
   }
 
@@ -211,42 +249,101 @@
     const one = (key, label, n) => ({
       key,
       label,
-      value: count(n),
-      sub: total ? pct(n, total) + " " + t.ofCalls : "",
+      value: n == null ? "—" : count(n),
+      sub: n != null && total ? pct(n, total) + " " + t.ofCalls : "",
     });
     return [one("search", t.search, c.search), one("mcp", t.mcp, c.mcp), one("image", t.image, c.image)];
   }
 
-  // 时序柱：高度按最大值归一，标签稀疏显示
-  function bars(data) {
+  function bucketTime(value) {
+    const stamp = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d):\d\d(?:\.\d+)?(Z|[+-]\d\d:\d\d)$/.exec(value ?? "");
+    if (!stamp || !Number.isFinite(Date.parse(stamp[0]))) return null;
+    // 桶按网关时区划分。格式化其日历日期，避免在异地打开时跨到前一天。
+    return { day: new Date(`${stamp[1]}T00:00:00Z`), clock: stamp[2], offset: stamp[3] };
+  }
+
+  // 时序柱：轴标签用短日期，交互标签保留桶及精确数值。
+  function bars(data, lang) {
     const series = Array.isArray(data?.series) ? data.series : [];
+    if (!series.length) return { bars: [], labels: [], start: "" };
     const max = Math.max(1, ...series.map((s) => Number(s.calls) || 0));
     const every = series.length <= 12 ? 1 : Math.ceil(series.length / 8);
+    const locale = text(lang) === TEXT.zh ? "zh-CN" : "en-US";
+    const labels = text(lang);
+    const shortDate = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+    const fullDate = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+    const quantity = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    const moneyValues = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const smallCosts = new Intl.NumberFormat(locale, { maximumSignificantDigits: 4 });
+    const shortTokens = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+    const tokenCount = (value) => {
+      if (!Number.isFinite(value)) return "—";
+      if (value < 1_000) return quantity.format(value);
+      const units = ["K", "M", "B"];
+      let unit = 0;
+      let scaled = value / 1_000;
+      while (unit < units.length - 1 && Math.round(scaled * 100) >= 100_000) {
+        scaled /= 1_000;
+        unit++;
+      }
+      return shortTokens.format(scaled) + units[unit];
+    };
+    const hourly = data?.bucket === "hour";
+    const times = series.map((point) => bucketTime(point.time));
+    const clockCounts = new Map();
+    for (const time of hourly ? times : []) {
+      if (!time) continue;
+      const key = `${time.day.getTime()}:${time.clock}`;
+      clockCounts.set(key, (clockCounts.get(key) || 0) + 1);
+    }
+    const points = series.map((point, index) => {
+      const time = times[index];
+      const label = String(point.label ?? "");
+      const tick = time ? hourly ? time.clock : shortDate.format(time.day) : label;
+      const repeatedClock = hourly && time && clockCounts.get(`${time.day.getTime()}:${time.clock}`) > 1;
+      const zone = repeatedClock ? ` (UTC${time.offset === "Z" ? "" : time.offset})` : "";
+      const period = time ? hourly ? `${fullDate.format(time.day)} · ${time.clock}${zone}` : fullDate.format(time.day) : label;
+      const calls = Number(point.calls) || 0;
+      const cost = Number(point.cost) || 0;
+      const costText = Math.abs(cost) >= 0.01 ? moneyValues.format(cost) : smallCosts.format(cost);
+      const details = [
+        { label: labels.calls, value: quantity.format(calls) },
+        { label: labels.cost, value: "$" + costText },
+        { label: labels.errors, value: quantity.format(Number(point.errors) || 0) },
+      ];
+      // Magpie's default token total is input plus output. Cache reads are reported separately.
+      const total = Number.isFinite(point.input) && Number.isFinite(point.output) ? point.input + point.output : null;
+      const tokens = [
+        { label: labels.input, value: tokenCount(point.input) },
+        { label: labels.output, value: tokenCount(point.output) },
+        { label: labels.chartCache, value: tokenCount(point.cacheRead) },
+        { label: labels.chartTokenTotal, value: tokenCount(total) },
+      ];
+      const note = point.cacheUnknownCalls > 0 ? labels.chartCachePartial : "";
+      return {
+        tick, period, calls, details, tokens, note,
+        h: calls / max,
+        title: [period, ...[...details, ...tokens].map(({ label, value }) => `${label} ${value}`), note].filter(Boolean).join(" · "),
+      };
+    });
+    const start = bucketTime(data?.since);
     return {
-      bars: series.map((s) => ({
-        h: (Number(s.calls) || 0) / max,
-        calls: Number(s.calls) || 0,
-        title: `${s.label} · ${count(Number(s.calls) || 0)}`,
-      })),
-      labels: series.map((s, i) => (i % every === 0 ? String(s.label ?? "") : "")),
+      bars: points,
+      labels: points.map(({ tick }, i) => i % every === 0 ? tick : ""),
+      start: start ? shortDate.format(start.day) : "",
     };
   }
 
-  function bar(v, max) {
-    return max > 0 ? Math.min(1, (Number(v) || 0) / max) : 0;
-  }
-
-  // 表格：{columns:[{label,num}], rows:[{group}|{cells:[{text,num,mono,muted,bad,bar,sub}]}], empty}
+  // 表格：{columns:[{label,num}], rows:[{group}|{cells:[{text,num,mono,muted,bad,sub}]}], empty}
   function table(data, tab, lang, open) {
     const t = text(lang);
     if (tab === "models") {
       const rows = Array.isArray(data?.models) ? data.models : [];
-      const max = Math.max(1, ...rows.map((r) => r.calls));
       return {
         columns: [{ label: t.models }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, { label: t.errors, num: true }],
         rows: rows.map((r) => ({
           cells: [
-            { text: r.name, mono: true, sub: r.providerName, bar: bar(r.calls, max) },
+            { text: r.name, mono: true, sub: r.providerName },
             { text: count(r.calls), num: true },
             { text: count((r.input || 0) + (r.output || 0)), num: true },
             { text: money(r.cost), num: true, primary: true },
@@ -259,12 +356,11 @@
 
     if (tab === "providers") {
       const rows = Array.isArray(data?.providers) ? data.providers : [];
-      const max = Math.max(1, ...rows.map((r) => r.calls));
       return {
         columns: [{ label: t.providers }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, { label: t.errors, num: true }, { label: t.keys, num: true }],
         rows: rows.map((r) => ({
           cells: [
-            { text: r.name, sub: r.id, bar: bar(r.calls, max) },
+            { text: r.name, sub: r.id },
             { text: count(r.calls), num: true },
             { text: count((r.input || 0) + (r.output || 0)), num: true },
             { text: money(r.cost), num: true, primary: true },
@@ -280,7 +376,6 @@
       const providers = Array.isArray(data?.accounts) ? data.accounts : [];
       const opened = open && typeof open.has === "function" ? open : new Set();
       const rows = [];
-      const max = Math.max(1, ...providers.flatMap((p) => p.nodes.map((n) => n.calls)));
       for (const p of providers) {
         rows.push({ group: `${p.name} · ${count(p.calls)} ${t.times}` });
         for (const n of p.nodes) {
@@ -296,7 +391,6 @@
                 text: label,
                 mono: n.kind === "key",
                 sub: n.kind === "key" ? t.apiKey : n.kind === "account" ? t.account : "",
-                bar: bar(n.calls, max),
               },
               { text: count(n.calls), num: true },
               { text: count((n.input || 0) + (n.output || 0)), num: true },
@@ -334,10 +428,6 @@
 
     if (tab === "agents") {
       const list = Array.isArray(data?.agents) ? data.agents : [];
-      // 有费用就按费用画条；全是免费额度时退回按调用数画。
-      // 不能「这行没费用就按调用数」——那样零费用的 agent 反而把条撑满。
-      const hasCost = list.some((a) => (Number(a.cost) || 0) > 0);
-      const max = hasCost ? Math.max(1, ...list.map((a) => Number(a.cost) || 0)) : Math.max(1, ...list.map((a) => a.calls));
       return {
         columns: [
           { label: t.agents },
@@ -348,8 +438,7 @@
         ],
         rows: list.map((a) => ({
           cells: [
-            // 花钱多的看费用占比，费用都是 0 时退回看调用占比
-            { text: a.name, sub: a.id !== a.name ? a.id : "", bar: bar(hasCost ? a.cost : a.calls, max) },
+            { text: a.name, sub: a.id !== a.name ? a.id : "" },
             { text: count(a.calls), num: true },
             { text: count((a.input || 0) + (a.output || 0)), num: true },
             { text: money(a.cost), num: true, primary: true },
@@ -365,11 +454,6 @@
       const native = data?.search?.native || { total: 0, models: [] };
       const nativeModels = Array.isArray(native.models) ? native.models : [];
       const rows = [];
-      const max = Math.max(
-        1,
-        ...channels.flatMap((c) => c.keys.map((k) => k.calls)),
-        ...nativeModels.map((m) => m.calls),
-      );
       // 模型自带的搜索（provider 自己的 web search，没有 key）先列一组，
       // 免得被当成「渠道」——它不消耗任何搜索 API 的额度。
       if (native.total) {
@@ -377,7 +461,7 @@
         for (const m of nativeModels) {
           rows.push({
             cells: [
-              { text: m.name, mono: true, sub: m.providerName, bar: bar(m.calls, max) },
+              { text: m.name, mono: true, sub: m.providerName },
               { text: count(m.calls), num: true, primary: true },
               { text: count(m.failed), num: true, bad: m.failed > 0 },
               { text: m.avgMs ? ms(m.avgMs) : "—", num: true },
@@ -393,7 +477,7 @@
           rows.push({
             muted: k.configured,
             cells: [
-              { text: k.key, mono: true, muted: k.configured, bar: bar(k.calls, max) },
+              { text: k.key, mono: true, muted: k.configured },
               { text: count(k.calls), num: true, muted: k.configured, primary: !k.configured },
               { text: count(k.failed), num: true, bad: k.failed > 0 },
               { text: k.calls ? ms(k.avgMs) : "—", num: true, muted: k.configured },
@@ -412,7 +496,6 @@
     if (tab === "image") {
       const img = data?.image || {};
       const rows = Array.isArray(img.models) ? img.models : [];
-      const max = Math.max(1, ...rows.map((r) => r.calls));
       return {
         columns: [
           { label: t.models },
@@ -423,7 +506,7 @@
         ],
         rows: rows.map((r) => ({
           cells: [
-            { text: r.model, mono: true, bar: bar(r.calls, max) },
+            { text: r.model, mono: true },
             { text: r.providerName || r.provider || "—", muted: !r.providerName },
             { text: count(r.calls), num: true, primary: true },
             { text: count(r.failed), num: true, bad: r.failed > 0 },
@@ -437,13 +520,12 @@
     // mcp
     const servers = Array.isArray(data?.mcp?.servers) ? data.mcp.servers : [];
     const rows = [];
-    const max = Math.max(1, ...servers.flatMap((s) => s.tools.map((x) => x.calls)));
     for (const s of servers) {
       rows.push({ group: `${s.host} · ${count(s.calls)} ${t.times}` });
       for (const tool of s.tools) {
         rows.push({
           cells: [
-            { text: tool.name, mono: true, bar: bar(tool.calls, max) },
+            { text: tool.name, mono: true },
             { text: count(tool.calls), num: true, primary: true },
             { text: count(tool.failed), num: true, bad: tool.failed > 0 },
             { text: ms(tool.avgMs), num: true },

@@ -18,6 +18,7 @@ function start(options = {}) {
   const wanted = Number.isFinite(port) && port > 0 ? port : DEFAULT_PORT;
   started = startServer({
     port: wanted,
+    annualCacheDir: options?.annualCacheDir,
     handoff: true, // 宿主交接：新宿主接手时旧服务让出端口
     onListening: (p) => console.log(`[usage+] listening on http://127.0.0.1:${p}`),
   });

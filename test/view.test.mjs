@@ -69,10 +69,13 @@ test("数字格式", () => {
   assert.equal(V.ms(2942), "2.9s");
   assert.equal(V.ms(125000), "2m05s");
   assert.equal(V.pct(1, 4), "25%");
+  assert.equal(V.pct(1, 2922), "0.03%");
+  assert.equal(V.pct(1, 50_000), "<0.01%");
 });
 
 test("语言：zh 前缀都当中文", () => {
   assert.equal(V.text("zh").title, "用量速览Pro");
+  assert.equal(V.text("zh").dataUpdated, "数据更新于");
   assert.equal(V.text("zh-TW").title, "用量速览Pro");
   assert.equal(V.text("en").title, "Usage Glance Pro");
   assert.equal(V.text("ja").title, "Usage Glance Pro");
@@ -101,6 +104,54 @@ test("时序柱按最大值归一", () => {
   assert.equal(bars[1].h, 1);
   assert.equal(bars[0].h, 0.5);
   assert.deepEqual(plain(labels), ["10", "11"]);
+});
+
+test("趋势详情按 Magpie 的日期和本地小时显示精确调用数、费用和零值", () => {
+  const { bars, labels, start } = V.bars({
+    bucket: "hour",
+    since: "2026-12-07T00:00:00+08:00",
+    series: [
+      { time: "2026-12-07T00:00:00+08:00", label: "00", calls: 0, cost: 0, errors: 0, input: 0, output: 0, cacheRead: 0 },
+      { time: "2026-12-07T01:00:00+08:00", label: "01", calls: 1234567, cost: 0.000008073, errors: 1, input: 1500, output: 250, cacheRead: 8000, cacheUnknownCalls: 2 },
+      { time: "2026-12-07T02:00:00+08:00", label: "02", cost: 5.581155930000005, input: 50, output: null },
+    ],
+  }, "zh");
+  assert.deepEqual(plain(labels), ["00:00", "01:00", "02:00"]);
+  assert.equal(start, "12月7日");
+  assert.equal(bars[0].title, "2026年12月7日 · 00:00 · 调用 0 · 费用 $0 · 错误 0 · 输入 0 · 输出 0 · 缓存命中 0 · 总 Token 0");
+  assert.deepEqual(plain(bars[1].details.map(({ value }) => value)), ["1,234,567", "$0.000008073", "1"]);
+  assert.equal(bars[2].details[1].value, "$5.5812");
+  assert.deepEqual(plain(bars[1].tokens.map(({ value }) => value)), ["1.5K", "250", "8K", "1.75K"]);
+  assert.equal(bars[1].note, "部分调用未报告缓存");
+  assert.deepEqual(plain(bars[2].tokens.map(({ value }) => value)), ["50", "—", "—", "—"]);
+});
+
+test("悬浮 Token 使用 K、M、B 并保留零和单位边界", () => {
+  const { bars } = V.bars({ series: [
+    { input: 999, output: 1, cacheRead: 999_999 },
+    { input: 2_129_134, output: 478_798, cacheRead: 1_234_567_890 },
+  ] }, "zh");
+  assert.deepEqual(plain(bars[0].tokens.map(({ value }) => value)), ["999", "1", "1M", "1K"]);
+  assert.deepEqual(plain(bars[1].tokens.map(({ value }) => value)), ["2.13M", "478.8K", "1.23B", "2.61M"]);
+});
+
+test("日桶用本地化日期且保留年份，重复小时用偏移区分", () => {
+  const { bars, labels } = V.bars({
+    bucket: "day",
+    series: [{ time: "2027-01-01T00:00:00+08:00", label: "Jan 1", calls: 1 }],
+  }, "en");
+  assert.deepEqual(plain(labels), ["Jan 1"]);
+  assert.equal(bars[0].period, "Jan 1, 2027");
+
+  const repeated = V.bars({
+    bucket: "hour",
+    series: [
+      { time: "2026-11-01T01:00:00-04:00" },
+      { time: "2026-11-01T01:00:00-05:00" },
+    ],
+  }, "en");
+  assert.match(repeated.bars[0].period, /01:00 \(UTC-04:00\)$/);
+  assert.match(repeated.bars[1].period, /01:00 \(UTC-05:00\)$/);
 });
 
 test("搜索表：模型自带搜索在前，渠道分组在后，未使用的 key 置灰", () => {
@@ -198,24 +249,19 @@ test("Tavily 额度文案：有上限、不限量、读不到", () => {
   assert.equal(rows[2].bad, true);
 });
 
-test("Agent 页：谁花了多少，费用高的条更长", () => {
+test("Agent 页保留调用量与费用数值", () => {
   const spec = V.table(data, "agents", "zh");
   assert.deepEqual(plain(spec.columns.map((c) => c.label)), ["Agent", "调用", "Token", "费用", "错误"]);
   assert.equal(spec.rows.length, 2);
   assert.equal(spec.rows[0].cells[0].text, "Codex");
   assert.equal(spec.rows[0].cells[3].text, "$100.00");
-  assert.equal(spec.rows[0].cells[0].bar, 1);
-  assert.equal(spec.rows[1].cells[0].bar, 0.1);
+  assert.equal(spec.rows[0].cells[1].text, "900");
 });
 
-test("Agent 条：零费用的 agent 不该把条撑满", () => {
-  const d = {
-    agents: [
-      { id: "codex", name: "Codex", calls: 100, cost: 100, errors: 0 },
-      { id: "magpie", name: "magpie", calls: 400, cost: 0, errors: 0 },
-    ],
-  };
-  const rows = V.table(d, "agents", "zh", new Set()).rows;
-  assert.equal(rows[0].cells[0].bar, 1);
-  assert.equal(rows[1].cells[0].bar, 0);
+test("明细表只有实际指标，不生成行内比例条", () => {
+  for (const tab of ["models", "agents", "providers", "search", "image", "mcp"]) {
+    const rows = V.table(data, tab, "zh", new Set()).rows.filter((row) => row.cells);
+    assert.ok(rows.length > 0);
+    assert.ok(rows.flatMap((row) => row.cells).every((cell) => !("bar" in cell)));
+  }
 });

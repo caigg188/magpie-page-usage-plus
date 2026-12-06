@@ -191,7 +191,12 @@ test("搜索时序补空桶：今天按小时、7 天按天", () => {
 });
 
 test("providers.json 里的 Tavily 原始 key（可能逗号分隔）", () => {
-  const keys = tavilyKeys({ searches: [{ vendor: "tavily", key: "tvly-a-1111, tvly-b-2222" }, { vendor: "deepseek", key: "sk-x" }] });
+  const keys = tavilyKeys({ searches: [
+    { vendor: "tavily", key: "tvly-a-1111, tvly-b-2222; tvly-a-1111" },
+    { vendor: "tavily", key: "relay-fixture", url: "https://search.example.test" },
+    { vendor: "tavily", key: "off-fixture", off: true },
+    { vendor: "deepseek", key: "sk-x" },
+  ] });
   assert.deepEqual(plainArray(keys), ["tvly-a-1111", "tvly-b-2222"]);
   assert.deepEqual(plainArray(tavilyKeys({})), []);
 });

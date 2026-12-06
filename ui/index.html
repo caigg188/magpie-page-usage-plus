@@ -4,51 +4,97 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>用量速览Pro</title>
-<link rel="stylesheet" href="/style.css">
-<script src="/view.js"></script>
-<script src="/app.js" defer></script>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./annual-heatmap.css">
+<script src="./view.js" defer></script>
+<script src="./balances.js" defer></script>
+<script src="./annual-scale.js" defer></script>
+<script src="./annual-heatmap.js" defer></script>
+<script src="./app.js" defer></script>
 </head>
 <body>
-<header>
-  <div class="head-main">
-    <h1 data-t="title">用量速览Pro</h1>
-    <p class="since" id="since"></p>
-  </div>
-  <div class="head-side">
-    <div class="seg" id="periods" role="tablist">
-      <button type="button" data-period="today" data-t="today">今天</button>
-      <button type="button" data-period="7d" data-t="d7">7 天</button>
-      <button type="button" data-period="30d" data-t="d30">30 天</button>
+<header class="masthead">
+  <div class="wrap">
+    <div class="mast">
+      <div class="mast-title">
+        <h1 data-t="title">用量速览 Pro</h1>
+        <a class="repo-link" id="repoLink" hidden rel="noreferrer noopener">
+          GitHub
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 5h6v6m0-6-8 8m5 1v5H5V8h5"/>
+          </svg>
+        </a>
+      </div>
+      <div class="mast-meta">
+        <span class="version" id="version" hidden></span>
+        <p class="foot" id="foot"></p>
+        <button type="button" class="refresh" id="refresh" title="刷新">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/>
+          </svg>
+          <span data-t="refresh">刷新</span>
+        </button>
+      </div>
+      <input class="repo-address" id="repoAddress" type="url" readonly hidden>
     </div>
-    <button type="button" class="icon" id="refresh" data-t="refresh" title="刷新">↻</button>
+    <nav class="pages" id="pages" aria-label="页面">
+      <button type="button" data-page="usage" data-t="usagePageNav" aria-controls="usagePage" aria-current="page">用量总览</button>
+      <button type="button" data-page="balances" data-t="balancesPageNav" aria-controls="balancesPage">渠道余额</button>
+      <span id="switchStatus" class="switch-status" role="status"></span>
+    </nav>
   </div>
 </header>
 
-<main>
-  <section class="tiles" id="tiles"></section>
+<main class="wrap">
+  <section id="usagePage" aria-labelledby="usageTitle">
+    <div class="section-head">
+      <h2 id="usageTitle">今日用量</h2>
+      <div class="seg" id="periods" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-period="today" data-t="today">今天</button>
+        <button type="button" role="tab" aria-selected="false" data-period="7d" data-t="d7">7 天</button>
+        <button type="button" role="tab" aria-selected="false" data-period="30d" data-t="d30">30 天</button>
+      </div>
+    </div>
 
-  <section class="kinds" id="kinds"></section>
+    <section class="tiles" id="tiles"></section>
 
-  <section class="chart" id="chartBox">
-    <p class="cap" id="cap"></p>
-    <div class="bars" id="bars"></div>
-    <div class="axis" id="axis"></div>
+    <div class="activity">
+      <section class="chart" id="chartBox" aria-labelledby="cap">
+        <div class="chart-head">
+          <h3 class="cap" id="cap">调用趋势</h3>
+          <span class="detail" id="trendMeta"></span>
+        </div>
+        <div class="bars" id="bars" role="group" aria-labelledby="cap"></div>
+        <div class="axis" id="axis" aria-hidden="true"></div>
+        <div id="chartTip" class="chart-tip" role="tooltip" hidden></div>
+      </section>
+      <section class="kinds" id="kinds"></section>
+    </div>
+
+    <div class="breakdown">
+      <nav class="tabs" id="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="models" data-t="models" aria-controls="panel" aria-selected="true">模型</button>
+        <button type="button" role="tab" data-tab="agents" data-t="agents" aria-controls="panel" aria-selected="false">Agent</button>
+        <button type="button" role="tab" data-tab="providers" data-t="providers" aria-controls="panel" aria-selected="false">供应商</button>
+        <button type="button" role="tab" data-tab="accounts" data-t="accounts" aria-controls="panel" aria-selected="false">账号</button>
+        <button type="button" role="tab" data-tab="search" data-t="search" aria-controls="panel" aria-selected="false">搜索</button>
+        <button type="button" role="tab" data-tab="image" data-t="image" aria-controls="panel" aria-selected="false">生图</button>
+        <button type="button" role="tab" data-tab="mcp" data-t="mcp" aria-controls="panel" aria-selected="false">MCP</button>
+      </nav>
+      <section class="panel" id="panel" role="tabpanel" tabindex="0"></section>
+    </div>
+
+    <p class="warn" id="warn" hidden></p>
+    <section id="annualHeatmap"></section>
   </section>
 
-  <nav class="tabs" id="tabs" role="tablist">
-    <button type="button" data-tab="models" data-t="models">模型</button>
-    <button type="button" data-tab="agents" data-t="agents">Agent</button>
-    <button type="button" data-tab="providers" data-t="providers">供应商</button>
-    <button type="button" data-tab="accounts" data-t="accounts">账号</button>
-    <button type="button" data-tab="search" data-t="search">搜索</button>
-    <button type="button" data-tab="image" data-t="image">生图</button>
-    <button type="button" data-tab="mcp" data-t="mcp">MCP</button>
-  </nav>
-
-  <section class="panel" id="panel"></section>
-
-  <p class="warn" id="warn" hidden></p>
-  <p class="foot" id="foot"></p>
+  <section id="balancesPage" aria-labelledby="balanceTitle" hidden>
+    <div class="section-head balance-head">
+      <h2 id="balanceTitle" data-t="balancePageTitle">剩余额度</h2>
+      <span class="detail" id="balanceCoverage"></span>
+    </div>
+    <div id="balancePanel"></div>
+  </section>
 </main>
 </body>
 </html>
