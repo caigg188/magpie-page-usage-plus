@@ -7,7 +7,7 @@
       comparison: "与前一日最后读数比较", points: "百分点", time: "最后读数", today: "今天 · 截至",
       asOf: "截至", missing: "当天无读数", flat: "持平", noHistory: "Magpie 暂无该渠道的历史读数。",
       events: { reset: "额度重置", cycle: "额度周期切换", rise: "读数回升" },
-      dashKey: "缺读 / 跨周期", resetKey: "重置 / 换周期", riseKey: "回升",
+      dashKey: "缺读区间", resetKey: "重置 / 换周期", riseKey: "回升",
       sameEndpoints: (value) => "前后读数均为 " + value,
       noDays: "所选范围内暂无读数。", loading: "正在读取历史读数…", unsupported: "当前 Magpie 未提供此类历史读数。",
       permission: "Magpie 未授权读取该历史。", failure: "暂时读不到历史读数。", retry: "重试",
@@ -24,7 +24,7 @@
       comparison: "Compared with the previous day's last reading", points: "pp", time: "Last read",
       today: "Today · As of", asOf: "As of", missing: "No reading", flat: "Unchanged",
       events: { reset: "Allowance reset", cycle: "New allowance cycle", rise: "Reading increased" },
-      dashKey: "Gap / cycle boundary", resetKey: "Reset / new cycle", riseKey: "Increase",
+      dashKey: "Reading gap", resetKey: "Reset / new cycle", riseKey: "Increase",
       sameEndpoints: (value) => "Both readings: " + value,
       noHistory: "Magpie has no history for this entry.", noDays: "No readings in this range.", loading: "Reading history…",
       unsupported: "This Magpie version does not provide this history.", permission: "Magpie has not granted access to this history.",
@@ -36,6 +36,7 @@
       days: (n) => n + " days",
     },
   };
+  const startsNewCycle = (day) => day.reset && day.event !== "rise";
 
   function tickStep(value) {
     if (!(value > 0)) return 1;
@@ -58,7 +59,7 @@
     if (percentage) return [0, 100];
     const values = days.map((day) => day.value).filter(Number.isFinite);
     for (const { gap, to } of links) {
-      if (gap && !days[to].reset && Number.isFinite(days[to].firstValue)) values.push(days[to].firstValue);
+      if (gap && !startsNewCycle(days[to]) && Number.isFinite(days[to].firstValue)) values.push(days[to].firstValue);
     }
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -135,7 +136,7 @@
         ctx.lineTo(pointX + radius, pointY + radius * .67);
         ctx.lineTo(pointX - radius, pointY + radius * .67);
         ctx.closePath();
-      } else if (day.reset) {
+      } else if (startsNewCycle(day)) {
         ctx.moveTo(pointX, pointY - radius);
         ctx.lineTo(pointX + radius, pointY);
         ctx.lineTo(pointX, pointY + radius);
@@ -188,14 +189,13 @@
       const fromY = balanceY(days[from].value);
       const toY = balanceY(day.value);
       const toX = x(to);
-      const dashed = gap || day.reset;
-      ctx.setLineDash(dashed ? [4, 4] : []);
-      ctx.globalAlpha = dashed ? .63 : 1;
+      ctx.setLineDash(gap ? [4, 4] : []);
+      ctx.globalAlpha = gap ? .63 : 1;
       ctx.strokeStyle = accent;
-      ctx.lineWidth = dashed ? 1.7 : solidWidth;
+      ctx.lineWidth = gap ? 1.7 : solidWidth;
       ctx.beginPath();
       ctx.moveTo(x(from), fromY);
-      if (day.reset) {
+      if (startsNewCycle(day)) {
         const stepX = toX - step * .34;
         ctx.lineTo(stepX, fromY);
         ctx.lineTo(stepX, toY);
@@ -325,7 +325,7 @@
       if (!point.at) {
         const gap = links.find(({ from, to }) => from < index && to > index);
         const next = gap && days[gap.to];
-        if (next && !next.reset && days[gap.from].value === next.firstValue) {
+        if (next && !startsNewCycle(next) && days[gap.from].value === next.firstValue) {
           annotation = t.sameEndpoints(valueText(next.firstValue, "balance"));
         }
       }
@@ -370,8 +370,8 @@
       node("spend-label").textContent = t.spend;
       node("change-label").textContent = percentage ? t.quotaChange : t.balanceChange;
       node("note").textContent = percentage ? t.quotaNote : t.amountNote;
-      node("key-dash").hidden = !links.some(({ gap, to }) => gap || days[to].reset);
-      node("key-reset").hidden = !days.some((day) => day.reset && day.event !== "rise");
+      node("key-dash").hidden = !links.some(({ gap }) => gap);
+      node("key-reset").hidden = !days.some(startsNewCycle);
       node("key-rise").hidden = !days.some((day) => day.event === "rise");
 
       const last = days.findLastIndex((day) => day.at);
