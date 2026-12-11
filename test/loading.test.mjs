@@ -79,6 +79,48 @@ test("首屏只等摘要，类目计数只要一行，搜索和 MCP 明细仍按
   assert.deepEqual(calls, []);
 });
 
+test("环比在首屏后读取紧邻的前一等长日期区间，沿用网关日历", async (t) => {
+  const periods = new Map([
+    ["today", { since: "2027-01-01T00:00:00+14:00", from: "2026-12-31", to: "2026-12-31" }],
+    ["7d", { since: "2026-11-05T00:00:00-05:00", from: "2026-10-29", to: "2026-11-04" }],
+    ["30d", { since: "2026-11-12T00:00:00+08:00", from: "2026-10-13", to: "2026-11-11" }],
+  ]);
+  const calls = [];
+  let supportsRanges = true;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    assert.equal(url.origin + url.pathname, "http://127.0.0.1:3425/v1/magpie/usage");
+    const period = url.searchParams.get("period");
+    calls.push(period);
+    if (periods.has(period)) return Response.json({ period, since: periods.get(period).since, calls: 110 });
+    const expected = [...periods.values()].find(({ from, to }) => period === `${from}..${to}`);
+    assert.ok(expected);
+    return Response.json({
+      period: supportsRanges ? period : "today",
+      since: expected.from + "T00:00:00Z",
+      calls: 100,
+      input: 90,
+      output: 10,
+      cache_read: 999,
+    });
+  });
+  const base = await serve(t, { billingCacheDir: dir });
+  const get = (period, section) => nativeFetch(`${base}/api/data?period=${period}&section=${section}`).then((res) => {
+    assert.equal(res.status, 200);
+    return res.json();
+  });
+  for (const [period, { since, from, to }] of periods) {
+    const overview = await get(period, "overview");
+    assert.equal(overview.comparison, undefined);
+    assert.deepEqual(calls.splice(0), [period]);
+    assert.deepEqual((await get(period, "comparison")).comparison, { since, from, to, calls: 100, tokens: 100 });
+    assert.deepEqual(calls.splice(0), [`${from}..${to}`]);
+  }
+  supportsRanges = false;
+  const unsupported = await nativeFetch(`${base}/api/data?period=today&section=comparison&refresh=1`).then((res) => res.json());
+  assert.deepEqual(unsupported, { comparison: null });
+});
+
 test("耗时按汇总的周期在首屏之外统计，排除重试、清除项和不可测速的结果", async (t) => {
   const config = await mkdtemp(join(tmpdir(), "usage-plus-timing-"));
   t.after(() => rm(config, { recursive: true, force: true }));

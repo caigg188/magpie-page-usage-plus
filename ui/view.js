@@ -36,6 +36,7 @@
       today: "今天",
       d7: "7 天",
       d30: "30 天",
+      comparison: { today: "较昨日", "7d": "较上周", "30d": "较上月" },
       calls: "调用",
       errors: "错误",
       tokens: "Token",
@@ -124,6 +125,7 @@
       today: "Today",
       d7: "7 days",
       d30: "30 days",
+      comparison: { today: "vs yesterday", "7d": "vs prior 7d", "30d": "vs prior 30d" },
       calls: "Calls",
       errors: "Errors",
       tokens: "Tokens",
@@ -183,6 +185,9 @@
 
   const PERIODS = ["today", "7d", "30d"];
   const TABS = ["models", "agents", "providers", "accounts", "search", "image", "mcp"];
+  const comparisonPercent = new Intl.NumberFormat("en-US", {
+    style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 2, notation: "compact",
+  });
 
   function text(lang) {
     return String(lang || "").toLowerCase().startsWith("zh") ? TEXT.zh : TEXT.en;
@@ -248,7 +253,7 @@
     return `${t.since} ${day}`;
   }
 
-  // 四个磁贴：调用、错误、Token、费用
+  // 四个磁贴：调用、Token、费用、耗时
   function outcomes(row) {
     const calls = Math.max(0, Number(row?.calls) || 0);
     const failed = Math.max(0, Number(row?.errors) || 0);
@@ -288,15 +293,32 @@
       shortLabel: t === TEXT.zh ? t[key].slice(1) : "",
       value: Number.isFinite(timing?.[key]) ? speedFormat.format(timing[key]) : "—",
     }));
+    const previous = data?.comparison?.since === data?.since ? data?.comparison : null;
+    const comparisonLabel = t.comparison[data?.period];
+    const dates = previous?.from === previous?.to ? previous?.from : [previous?.from, previous?.to].filter(Boolean).join(" – ");
+    const compare = (metric, current) => {
+      if (!data?.totals || !comparisonLabel) return null;
+      const baseline = previous?.[metric];
+      const value = baseline > 0 && Number.isFinite(current) ? comparisonPercent.format((current - baseline) / baseline) : "—";
+      const direction = value.startsWith("+") ? "increase" : value.startsWith("-") ? "decrease" : "";
+      return { label: comparisonLabel, value, direction, dates };
+    };
     return [
       {
         key: "calls",
         label: t.calls,
         value: data?.totals ? count(calls) : "—",
+        comparison: compare("calls", s.calls),
         readings: data?.totals ? readings : null,
         note: canceled ? `${t.canceled} ${count(canceled)} ${t.times}` : "",
       },
-      { key: "tokens", label: t.tokens, value: data?.totals ? count(input + output) : "—", sub: sub.join(" · ") },
+      {
+        key: "tokens",
+        label: t.tokens,
+        value: data?.totals ? count(input + output) : "—",
+        comparison: compare("tokens", Number.isFinite(s.input) && Number.isFinite(s.output) ? input + output : null),
+        sub: sub.join(" · "),
+      },
       { key: "cost", label: t.totalCost, value: data?.totals ? money(cost, data.billing) : "—", sub: data?.totals ? t.costSource : "" },
       {
         key: "timing",

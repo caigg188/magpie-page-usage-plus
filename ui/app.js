@@ -162,6 +162,17 @@
         value.textContent = tile.value;
       }
       if (tile.value !== "—") value.title = tile.value;
+      const valueRow = el("div", "tile-value");
+      valueRow.append(value);
+      if (tile.comparison) {
+        const { label, value: change, direction, dates } = tile.comparison;
+        const comparison = el("span", "tile-comparison");
+        const percentage = el("strong", "", change);
+        if (direction) percentage.dataset.direction = direction;
+        comparison.append(el("span", "tile-comparison-label", label), " ", percentage);
+        comparison.title = [`${label} ${change}`, dates].filter(Boolean).join(" · ");
+        valueRow.append(comparison);
+      }
       const summary = el("div", "s", tile.sub);
       if (tile.readings) {
         summary.classList.add(isTiming ? "speed-summary" : "call-results");
@@ -183,7 +194,7 @@
         }
       }
       if (tile.note) d.title = tile.note;
-      d.append(el("div", "k", tile.label), value, summary);
+      d.append(el("div", "k", tile.label), valueRow, summary);
       return d;
     }));
   }
@@ -556,6 +567,7 @@
     const { period, tab } = state;
     const overview = slot(period, "overview");
     const timing = slot(period, "timing").data?.timing;
+    const comparison = slot(period, "comparison").data?.comparison;
     const counts = slot(period, "counts").data?.counts;
     const search = slot(period, "search");
     const mcp = slot(period, "mcp");
@@ -569,6 +581,7 @@
       ...overview.data,
       period,
       timing,
+      comparison,
       counts: {
         search: search.data?.counts.search ?? counts?.search,
         mcp: mcp.data?.counts.mcp ?? counts?.mcp,
@@ -583,13 +596,16 @@
     const newTab = lastUsagePaint.tab !== tab;
     if (newPeriod || newTab) paintUsageSelection();
     const newOverview = newPeriod || lastUsagePaint.overview !== overview.data;
-    if (newOverview || lastUsagePaint.timing !== timing) paintTiles();
+    if (newOverview || lastUsagePaint.timing !== timing || lastUsagePaint.comparison !== comparison) paintTiles();
     if (newOverview) paintChart();
     paintKinds();
     if (newPeriod || newTab || lastUsagePaint.table !== table.data || lastUsagePaint.quota !== quota ||
         lastUsagePaint.tableError !== Boolean(table.error && !table.data)) paintTable();
     paintFoot();
-    lastUsagePaint = { period, tab, overview: overview.data, timing, table: table.data, quota, tableError: Boolean(table.error && !table.data) };
+    lastUsagePaint = {
+      period, tab, overview: overview.data, timing, comparison, table: table.data, quota,
+      tableError: Boolean(table.error && !table.data),
+    };
   }
 
   function render() {
@@ -631,6 +647,7 @@
 
   function loadBackground(period, options) {
     if (state.page !== "usage" || period !== state.period || document.hidden) return;
+    if (slot(period, "overview").data?.since) pull(period, "comparison", options);
     pull(period, "timing", options);
     pull(period, "counts", options);
     if (state.tab !== "image") pull(period, "image", options);

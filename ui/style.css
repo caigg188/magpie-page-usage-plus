@@ -19,6 +19,7 @@
   --accent: var(--magpie-accent, var(--base-accent));
   --accent-soft: var(--magpie-accent-soft, color-mix(in srgb, var(--accent) 12%, transparent));
   --red: var(--magpie-red, var(--base-red));
+  --comparison-decrease: #16743e;
   --font: var(--magpie-font, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif);
   --mono: var(--magpie-code, ui-monospace, SFMono-Regular, Menlo, monospace);
   --radius: 14px;
@@ -40,6 +41,7 @@
   --base-line: #3c3548;
   --base-accent: #c4b2ff;
   --base-red: #f894ad;
+  --comparison-decrease: #84d8a3;
   --low: #ffc391;
   --low-fill: #d39056;
   --low-track: #443227;
@@ -235,8 +237,16 @@ main.wrap { padding-block-end: 30px; }
 .tile + .tile { border-inline-start: 1px solid var(--line); }
 .tile .k { color: var(--muted); font-size: var(--type-meta); font-weight: 530; }
 
-.tile .v {
+.tile-value {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
   margin-block: 3px 1px;
+}
+
+.tile .v {
+  flex: none;
+  max-width: 100%;
   overflow: hidden;
   font-size: var(--type-metric);
   line-height: 1.12;
@@ -248,6 +258,21 @@ main.wrap { padding-block-end: 30px; }
 }
 
 .tile[data-metric="cost"] .v { color: var(--accent); }
+.tile-comparison {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tile-comparison-label, .tile-comparison strong { overflow: hidden; text-overflow: ellipsis; }
+.tile-comparison strong { flex: none; max-width: 100%; font-weight: 620; }
+.tile-comparison [data-direction="increase"] { color: var(--red); }
+.tile-comparison [data-direction="decrease"] { color: var(--comparison-decrease); }
 .tile .s {
   min-height: 1.42em;
   color: var(--muted);
@@ -765,6 +790,7 @@ tr.depth1 td { opacity: .82; }
 }
 
 @media (max-width: 480px) {
+  .tile-value { gap: 5px; }
   .tile .call-results { gap: 6px; font-size: var(--type-small); }
   .tile .speed-summary { gap: 3px; font-size: 10px; }
   .speed-label { position: absolute; clip-path: inset(50%); }

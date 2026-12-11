@@ -98,6 +98,33 @@ test("磁贴按调用、Token、费用、耗时排列，调用结果不把取消
   assert.equal(V.tiles(data, "zh")[3].value, "—");
 });
 
+test("环比使用同一周期的基数，Token 忽略缓存读，零基数和过期基数留空", () => {
+  const fixture = {
+    ...data,
+    totals: { calls: 110, input: 60, output: 20, cacheRead: 1000 },
+    comparison: { since: data.since, from: "2026-12-03", to: "2026-12-03", calls: 100, tokens: 100 },
+  };
+  const [calls, tokens, cost, timing] = V.tiles(fixture, "zh");
+  assert.deepEqual(plain(calls.comparison), {
+    label: "较昨日", value: "+10%", direction: "increase", dates: "2026-12-03",
+  });
+  assert.equal(tokens.comparison.value, "-20%");
+  assert.equal(tokens.comparison.direction, "decrease");
+  assert.equal(cost.comparison, undefined);
+  assert.equal(timing.comparison, undefined);
+
+  const identical = { ...fixture, comparison: { ...fixture.comparison, calls: 110, tokens: 0 } };
+  const [flat, noBaseline] = V.tiles({ ...identical, period: "7d" }, "zh");
+  assert.equal(flat.comparison.label, "较上周");
+  assert.equal(flat.comparison.value, "0%");
+  assert.equal(flat.comparison.direction, "");
+  assert.equal(noBaseline.comparison.value, "—");
+  const stale = V.tiles({ ...fixture, period: "30d", since: "2026-12-05T00:00:00+08:00" }, "zh")[0];
+  assert.equal(stale.comparison.label, "较上月");
+  assert.equal(stale.comparison.value, "—");
+  assert.equal(stale.comparison.direction, "");
+});
+
 test("类目卡给出占调用总数的比例", () => {
   const kinds = V.kinds(data, "zh");
   assert.deepEqual(plain(kinds.map((k) => k.key)), ["search", "mcp", "image"]);
