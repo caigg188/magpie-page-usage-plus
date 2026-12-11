@@ -9,6 +9,7 @@
     page: params.get("page") === "balances" ? "balances" : "usage",
     period: V.PERIODS.includes(params.get("period")) ? params.get("period") : "today",
     tab: V.TABS.includes(params.get("tab")) ? params.get("tab") : "models",
+    trendMetric: "calls",
     data: null,
     open: new Set(), // 账号页里展开了哪些账号/key
   };
@@ -21,7 +22,7 @@
   let switchError = "";
   let lastUsagePaint = {};
   let lastBalancePaint = [];
-  const trend = { series: null, period: "", points: [], active: null, pinned: null };
+  const trend = { series: null, period: "", metric: "", points: [], active: null, pinned: null };
   const annual = { year: new Date().getFullYear(), years: new Map(), near: false, recheck: false };
   const ANNUAL_PRELOAD_PX = 120;
   const REFRESH_MS = 60_000;
@@ -68,6 +69,9 @@
     document.querySelectorAll("[data-t]").forEach((el) => {
       const key = el.dataset.t;
       if (t[key]) el.textContent = t[key];
+    });
+    document.querySelectorAll("[data-t-label]").forEach((el) => {
+      el.setAttribute("aria-label", t[el.dataset.tLabel]);
     });
     $("refresh").title = t.refresh;
   }
@@ -147,18 +151,41 @@
 
   function paintTiles() {
     const box = $("tiles");
-    const [calls, errors, tokens, cost] = V.tiles(state.data, lang);
-    box.replaceChildren(
-      ...[cost, calls, tokens, errors].map((tile) => {
-        const d = el("div", "tile" + (tile.bad ? " bad" : ""));
-        d.dataset.metric = tile.key;
-        const value = el("div", "v", tile.value);
-        if (tile.value !== "—") value.title = tile.value;
-        d.append(el("div", "k", tile.label), value);
-        if (tile.sub) d.append(el("div", "s", tile.sub));
-        return d;
-      }),
-    );
+    box.replaceChildren(...V.tiles(state.data, lang).map((tile) => {
+      const isTiming = tile.key === "timing";
+      const d = el("div", "tile");
+      d.dataset.metric = tile.key;
+      const value = el("div", "v");
+      if (tile.parts?.length) {
+        for (const { amount, unit } of tile.parts) value.append(amount, el("small", "", unit));
+      } else {
+        value.textContent = tile.value;
+      }
+      if (tile.value !== "—") value.title = tile.value;
+      const summary = el("div", "s", tile.sub);
+      if (tile.readings) {
+        summary.classList.add(isTiming ? "speed-summary" : "call-results");
+        for (const reading of tile.readings) {
+          const item = el("span", isTiming ? "speed-reading" : reading.failed ? "failed" : "");
+          if (reading.shortLabel) {
+            const short = el("span", "speed-label-short", reading.shortLabel + " ");
+            short.setAttribute("aria-hidden", "true");
+            item.append(el("span", "speed-label", reading.label + " "), short);
+          } else {
+            item.append(reading.label + " ");
+          }
+          item.append(el("strong", "", reading.value));
+          summary.append(item);
+        }
+        if (tile.unit) {
+          summary.append(el("span", "", tile.unit));
+          summary.title = tile.readings.map(({ label, value }) => `${label} ${value} ${tile.unit}`).join(" · ");
+        }
+      }
+      if (tile.note) d.title = tile.note;
+      d.append(el("div", "k", tile.label), value, summary);
+      return d;
+    }));
   }
 
   function paintKinds() {
@@ -182,38 +209,52 @@
 
   function paintChart() {
     const series = state.data?.series;
-    if (trend.series === series && trend.period === state.period) return;
+    const metric = state.trendMetric;
+    if (trend.series === series && trend.period === state.period && trend.metric === metric) return;
 
     const t = V.text(lang);
     const bucket = state.data?.bucket;
-    $("cap").textContent = t.callTrend;
     const label = bucket ? (bucket === "hour" ? t.byHour : t.byDay) : "";
-    const { bars, labels, start } = V.bars(state.data, lang);
-    $("trendMeta").textContent = [label, start].filter(Boolean).join(" · ");
+    const { bars, labels, start, ceiling, ticks } = V.bars(state.data, lang, metric);
+    const unknown = metric === "tokens" && bars.length && bars.every((point) => point.value === null);
+    $("trendMeta").textContent = unknown ? t.trendTokensUnknown : [label, start].filter(Boolean).join(" · ");
+    $("trendMetrics").querySelectorAll("button").forEach((button) =>
+      button.setAttribute("aria-pressed", String(button.dataset.metric === metric)));
     const box = $("bars");
     const axis = $("axis");
     const focused = box.contains(document.activeElement);
     const previous = box.querySelector('[tabindex="0"]');
     const samePeriod = trend.period === state.period;
+    const sameBuckets = samePeriod && trend.series === series;
     const tabIndex = samePeriod && previous ? Math.min(Number(previous.dataset.index), bars.length - 1) : 0;
     const pinned = samePeriod && trend.pinned ? Number(trend.pinned.dataset.index) : -1;
 
     hideChartTip();
     trend.series = series;
     trend.period = state.period;
+    trend.metric = metric;
     trend.points = bars;
-    box.replaceChildren(...bars.map((point, index) => {
-      const variant = point.calls === 0 ? " zero" : point.h === 1 ? " peak" : "";
-      const button = el("button", "chart-bar" + variant);
+    const buttons = bars.map((point, index) => {
+      const variant = point.value === null ? " missing" : point.value === 0 ? " zero" : point.h === 1 ? " peak" : "";
+      const button = sameBuckets ? box.children[index] : el("button");
+      button.className = "chart-bar" + variant;
       button.type = "button";
       button.tabIndex = index === tabIndex ? 0 : -1;
       button.dataset.index = String(index);
-      button.style.setProperty("--bar-height", Math.max(2, Math.round(point.h * 100)) + "%");
+      button.style.setProperty("--bar-height", Math.max(2, Math.round((point.value ?? 0) * 100 / ceiling)) + "%");
       button.setAttribute("aria-label", point.title);
       return button;
-    }));
-    axis.replaceChildren(...labels.map((item) => el("span", "", bucket === "hour" && /^\d{2}$/.test(item) ? `${item}:00` : item)));
-    if (focused && samePeriod) box.children[tabIndex]?.focus({ preventScroll: true });
+    });
+    $("trendTicks").replaceChildren(...ticks.map((label) => el("span", "", label)));
+    if (!sameBuckets) {
+      box.replaceChildren(...buttons);
+      axis.replaceChildren(...labels.map((item, i) => el("span", "", !item ? "" :
+        bucket === "hour" && /^\d{2}$/.test(item) ? `${item}:00` : bars[i].axisTick)));
+    }
+    if (focused && samePeriod && buttons[tabIndex]) {
+      buttons[tabIndex].focus({ preventScroll: true });
+      showChartTip(buttons[tabIndex]);
+    }
     if (box.children[pinned]) {
       trend.pinned = box.children[pinned];
       showChartTip(trend.pinned);
@@ -227,10 +268,9 @@
     const bar = trend.active.getBoundingClientRect();
     const { width, height } = tip.getBoundingClientRect();
     const left = bar.left - frame.left + (bar.width - width) / 2;
-    const top = bar.top - frame.top - height - 8;
     const bound = (position, max) => Math.max(8, Math.min(position, max));
     tip.style.setProperty("--tip-left", `${bound(left, frame.width - width - 8)}px`);
-    tip.style.setProperty("--tip-top", `${bound(top, frame.height - height - 8)}px`);
+    tip.style.setProperty("--tip-top", `${Math.max(8, bar.top - frame.top)}px`);
   }
 
   function showChartTip(button) {
@@ -265,6 +305,12 @@
 
   function bindChart() {
     const box = $("bars");
+    $("trendMetrics").addEventListener("click", (e) => {
+      const metric = e.target.closest("button")?.dataset.metric;
+      if ((metric !== "calls" && metric !== "tokens") || metric === state.trendMetric) return;
+      state.trendMetric = metric;
+      paintChart();
+    });
     const barOf = (e) => e.target.closest(".chart-bar");
     box.addEventListener("pointerover", (e) => {
       if (e.pointerType === "touch") return;
@@ -458,6 +504,7 @@
         if (cell.primary) td.classList.add("primary");
         if (cell.muted) td.classList.add("muted");
         if (cell.bad) td.classList.add("bad");
+        if (cell.successRate) td.classList.add("success-rate");
         const main = el("span", cell.mono ? "mono" : "", cell.text);
         td.append(main);
         if (cell.sub) td.append(el("span", "sub", cell.sub));
@@ -480,8 +527,6 @@
   }
 
   function paintUsageSelection() {
-    const t = V.text(lang);
-    $("usageTitle").textContent = { today: t.usageToday, "7d": t.usageWeek, "30d": t.usageMonth }[state.period];
     $("periods").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.period === state.period)));
     $("tabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === state.tab)));
   }
@@ -510,6 +555,7 @@
   function renderUsage() {
     const { period, tab } = state;
     const overview = slot(period, "overview");
+    const timing = slot(period, "timing").data?.timing;
     const counts = slot(period, "counts").data?.counts;
     const search = slot(period, "search");
     const mcp = slot(period, "mcp");
@@ -522,6 +568,7 @@
     state.data = {
       ...overview.data,
       period,
+      timing,
       counts: {
         search: search.data?.counts.search ?? counts?.search,
         mcp: mcp.data?.counts.mcp ?? counts?.mcp,
@@ -535,15 +582,14 @@
     const newPeriod = lastUsagePaint.period !== period;
     const newTab = lastUsagePaint.tab !== tab;
     if (newPeriod || newTab) paintUsageSelection();
-    if (newPeriod || lastUsagePaint.overview !== overview.data) {
-      paintTiles();
-      paintChart();
-    }
+    const newOverview = newPeriod || lastUsagePaint.overview !== overview.data;
+    if (newOverview || lastUsagePaint.timing !== timing) paintTiles();
+    if (newOverview) paintChart();
     paintKinds();
     if (newPeriod || newTab || lastUsagePaint.table !== table.data || lastUsagePaint.quota !== quota ||
         lastUsagePaint.tableError !== Boolean(table.error && !table.data)) paintTable();
     paintFoot();
-    lastUsagePaint = { period, tab, overview: overview.data, table: table.data, quota, tableError: Boolean(table.error && !table.data) };
+    lastUsagePaint = { period, tab, overview: overview.data, timing, table: table.data, quota, tableError: Boolean(table.error && !table.data) };
   }
 
   function render() {
@@ -585,6 +631,7 @@
 
   function loadBackground(period, options) {
     if (state.page !== "usage" || period !== state.period || document.hidden) return;
+    pull(period, "timing", options);
     pull(period, "counts", options);
     if (state.tab !== "image") pull(period, "image", options);
   }
@@ -725,6 +772,7 @@
   function showPage() {
     $("usagePage").hidden = state.page !== "usage";
     $("balancesPage").hidden = state.page !== "balances";
+    $("periods").hidden = state.page !== "usage";
     $("pages").querySelectorAll("button").forEach((button) => {
       const active = button.dataset.page === state.page;
       if (active) button.setAttribute("aria-current", "page");

@@ -5,17 +5,30 @@
   const TEXT = {
     zh: {
       title: "用量速览Pro",
-      usagePageNav: "用量总览",
+      pageNav: "页面",
+      periodNav: "用量周期",
+      usagePageNav: "用量预览",
       balancesPageNav: "渠道余额",
       balancePageTitle: "剩余额度",
-      usageToday: "今日用量",
-      usageWeek: "近 7 天用量",
-      usageMonth: "近 30 天用量",
       callTrend: "调用趋势",
+      trendMetric: "趋势指标",
+      trendRequests: "请求",
+      trendTokensUnknown: "这段时间未报告 Token 用量",
+      usageDetails: "用量明细",
+      toolUsage: "工具用量",
       totalCost: "总费用",
       costSource: "Magpie 计价",
+      elapsed: "累积耗时",
+      hour: "小时",
+      minute: "分",
+      second: "秒",
+      millisecond: "毫秒",
+      fastest: "最快",
+      slowest: "最慢",
+      average: "平均",
+      canceled: "取消",
       refresh: "刷新",
-      dataUpdated: "数据更新于",
+      dataUpdated: "更新于",
       notUpdated: "暂无更新时间",
       repoAddress: "GitHub 仓库地址",
       expand: "展开",
@@ -80,17 +93,30 @@
     },
     en: {
       title: "Usage Glance Pro",
-      usagePageNav: "Usage overview",
-      balancesPageNav: "Channel balances",
+      pageNav: "Pages",
+      periodNav: "Usage period",
+      usagePageNav: "Usage",
+      balancesPageNav: "Balances",
       balancePageTitle: "Remaining balance",
-      usageToday: "Today's usage",
-      usageWeek: "Usage over 7 days",
-      usageMonth: "Usage over 30 days",
       callTrend: "Call trend",
+      trendMetric: "Trend metric",
+      trendRequests: "Requests",
+      trendTokensUnknown: "No token usage reported for this period",
+      usageDetails: "Usage details",
+      toolUsage: "Tool usage",
       totalCost: "Total cost",
       costSource: "Magpie pricing",
+      elapsed: "Total duration",
+      hour: "h",
+      minute: "m",
+      second: "s",
+      millisecond: "ms",
+      fastest: "Max",
+      slowest: "Min",
+      average: "Avg",
+      canceled: "Canceled",
       refresh: "Refresh",
-      dataUpdated: "Data updated",
+      dataUpdated: "Updated",
       notUpdated: "No update yet",
       repoAddress: "GitHub repository URL",
       expand: "Expand",
@@ -120,7 +146,7 @@
       searchTrend: "Search trend",
       imageTrend: "Image trend",
       successRate: "Success rate",
-      ok: "ok",
+      ok: "OK",
       since: "Since",
       ofCalls: "of calls",
       input: "in",
@@ -171,11 +197,20 @@
     return Math.round(n).toLocaleString("en-US");
   }
 
-  function money(n) {
-    n = Number(n) || 0;
-    if (!n) return "$0";
-    if (n < 0.01) return "<$0.01";
-    return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function costUnit(billing, provider) {
+    if (!Number.isFinite(billing?.rate) || billing.rate <= 0) return { sign: "$", rate: 1 };
+    const inYuan = billing.currency === "provider"
+      ? provider && provider !== "session-unknown" ? billing.yuanProviders?.includes(provider) : billing.totalCurrency === "cny"
+      : billing.currency === "cny";
+    return inYuan ? { sign: "¥", rate: billing.rate } : { sign: "$", rate: 1 };
+  }
+
+  function money(n, billing, provider) {
+    const { sign, rate } = costUnit(billing, provider);
+    const amount = (Number(n) || 0) * rate;
+    if (!amount) return sign + "0";
+    if (amount < 0.01) return "<" + sign + "0.01";
+    return sign + amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function ms(n) {
@@ -214,11 +249,28 @@
   }
 
   // 四个磁贴：调用、错误、Token、费用
+  function outcomes(row) {
+    const calls = Math.max(0, Number(row?.calls) || 0);
+    const failed = Math.max(0, Number(row?.errors) || 0);
+    const canceled = Math.max(0, Number(row?.canceled) || 0);
+    return { calls, failed, canceled, succeeded: Math.max(0, calls - failed - canceled) };
+  }
+
+  function durationParts(value, t) {
+    if (!Number.isFinite(value) || value <= 0) return [];
+    if (value < 1000) return [{ amount: count(value), unit: t.millisecond }];
+    const seconds = Math.floor(value / 1000);
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+    if (hours) return [{ amount: count(hours), unit: t.hour }, { amount: count(minutes % 60), unit: t.minute }];
+    if (minutes) return [{ amount: count(minutes), unit: t.minute }, { amount: count(seconds % 60), unit: t.second }];
+    return [{ amount: count(seconds), unit: t.second }];
+  }
+
   function tiles(data, lang) {
     const t = text(lang);
     const s = data?.totals || {};
-    const calls = Number(s.calls) || 0;
-    const errors = Number(s.errors) || 0;
+    const { calls, failed, canceled, succeeded } = outcomes(s);
     const input = Number(s.input) || 0;
     const output = Number(s.output) || 0;
     const cache = Number(s.cacheRead) || 0;
@@ -227,17 +279,33 @@
     if (input) sub.push(`${t.input} ${count(input)}`);
     if (output) sub.push(`${t.output} ${count(output)}`);
     if (cache) sub.push(`${t.cacheRead} ${count(cache)}`);
+    const readings = [{ label: t.ok, value: count(succeeded) }, { label: t.failed, value: count(failed), failed: failed > 0 }];
+    const timing = data?.timing;
+    const parts = durationParts(timing?.durationMs, t);
+    const speedFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+    const speeds = ["fastest", "slowest", "average"].map((key) => ({
+      label: t[key],
+      shortLabel: t === TEXT.zh ? t[key].slice(1) : "",
+      value: Number.isFinite(timing?.[key]) ? speedFormat.format(timing[key]) : "—",
+    }));
     return [
-      { key: "calls", label: t.calls, value: data?.totals ? count(calls) : "—", sub: "" },
       {
-        key: "errors",
-        label: t.errors,
-        value: data?.totals ? count(errors) : "—",
-        sub: calls ? `${pct(errors, calls)} ${t.ofCalls}` : "",
-        bad: errors > 0,
+        key: "calls",
+        label: t.calls,
+        value: data?.totals ? count(calls) : "—",
+        readings: data?.totals ? readings : null,
+        note: canceled ? `${t.canceled} ${count(canceled)} ${t.times}` : "",
       },
       { key: "tokens", label: t.tokens, value: data?.totals ? count(input + output) : "—", sub: sub.join(" · ") },
-      { key: "cost", label: t.totalCost, value: data?.totals ? money(cost) : "—", sub: data?.totals ? t.costSource : "" },
+      { key: "cost", label: t.totalCost, value: data?.totals ? money(cost, data.billing) : "—", sub: data?.totals ? t.costSource : "" },
+      {
+        key: "timing",
+        label: t.elapsed,
+        value: parts.length ? parts.map(({ amount, unit }) => `${amount} ${unit}`).join(" ") : "—",
+        parts,
+        readings: speeds,
+        unit: "tok/s",
+      },
     ];
   }
 
@@ -263,18 +331,19 @@
   }
 
   // 时序柱：轴标签用短日期，交互标签保留桶及精确数值。
-  function bars(data, lang) {
+  function bars(data, lang, metric = "calls") {
     const series = Array.isArray(data?.series) ? data.series : [];
-    if (!series.length) return { bars: [], labels: [], start: "" };
-    const max = Math.max(1, ...series.map((s) => Number(s.calls) || 0));
+    if (!series.length) return { bars: [], labels: [], start: "", ceiling: 1, ticks: [] };
     const every = series.length <= 12 ? 1 : Math.ceil(series.length / 8);
     const locale = text(lang) === TEXT.zh ? "zh-CN" : "en-US";
     const labels = text(lang);
     const shortDate = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+    const axisDate = new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone: "UTC" });
     const fullDate = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
     const quantity = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
     const moneyValues = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
     const smallCosts = new Intl.NumberFormat(locale, { maximumSignificantDigits: 4 });
+    const costDisplay = costUnit(data?.billing);
     const shortTokens = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
     const tokenCount = (value) => {
       if (!Number.isFinite(value)) return "—";
@@ -300,15 +369,16 @@
       const time = times[index];
       const label = String(point.label ?? "");
       const tick = time ? hourly ? time.clock : shortDate.format(time.day) : label;
+      const axisTick = time && !hourly ? axisDate.format(time.day) : tick;
       const repeatedClock = hourly && time && clockCounts.get(`${time.day.getTime()}:${time.clock}`) > 1;
       const zone = repeatedClock ? ` (UTC${time.offset === "Z" ? "" : time.offset})` : "";
       const period = time ? hourly ? `${fullDate.format(time.day)} · ${time.clock}${zone}` : fullDate.format(time.day) : label;
       const calls = Number(point.calls) || 0;
-      const cost = Number(point.cost) || 0;
+      const cost = (Number(point.cost) || 0) * costDisplay.rate;
       const costText = Math.abs(cost) >= 0.01 ? moneyValues.format(cost) : smallCosts.format(cost);
       const details = [
         { label: labels.calls, value: quantity.format(calls) },
-        { label: labels.cost, value: "$" + costText },
+        { label: labels.cost, value: costDisplay.sign + costText },
         { label: labels.errors, value: quantity.format(Number(point.errors) || 0) },
       ];
       // Magpie's default token total is input plus output. Cache reads are reported separately.
@@ -321,33 +391,55 @@
       ];
       const note = point.cacheUnknownCalls > 0 ? labels.chartCachePartial : "";
       return {
-        tick, period, calls, details, tokens, note,
-        h: calls / max,
+        tick, axisTick, period, calls, details, tokens, note,
+        value: metric === "tokens" ? total : calls,
         title: [period, ...[...details, ...tokens].map(({ label, value }) => `${label} ${value}`), note].filter(Boolean).join(" · "),
       };
     });
+    const max = Math.max(1, ...points.map(({ value }) => value ?? 0));
+    for (const point of points) point.h = (point.value ?? 0) / max;
+    const rough = Math.max(1, max / 3);
+    const magnitude = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].find((factor) => factor * magnitude >= rough) * magnitude;
+    const ceiling = step * 3;
+    const axisNumber = metric === "tokens" ? tokenCount : count;
     const start = bucketTime(data?.since);
     return {
       bars: points,
       labels: points.map(({ tick }, i) => i % every === 0 ? tick : ""),
       start: start ? shortDate.format(start.day) : "",
+      ceiling,
+      ticks: points.every((point) => point.value === null) ? [] : [3, 2, 1, 0].map((n) => axisNumber(n * step)),
     };
   }
 
   // 表格：{columns:[{label,num}], rows:[{group}|{cells:[{text,num,mono,muted,bad,sub}]}], empty}
   function table(data, tab, lang, open) {
     const t = text(lang);
+    const cost = (value, provider) => money(value, data?.billing, provider);
+    const successColumn = { label: t.successRate, num: true };
+    const successRate = (row, muted = false) => {
+      const { calls, failed, succeeded } = outcomes(row);
+      return {
+        text: calls ? `${((succeeded / calls) * 100).toFixed(2)}%` : "—",
+        sub: t === TEXT.zh ? `${t.failed} ${count(failed)} ${t.times}` : `${t.failed} ${count(failed)}`,
+        num: true,
+        primary: !muted,
+        muted,
+        successRate: true,
+      };
+    };
     if (tab === "models") {
       const rows = Array.isArray(data?.models) ? data.models : [];
       return {
-        columns: [{ label: t.models }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, { label: t.errors, num: true }],
+        columns: [{ label: t.models }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, successColumn],
         rows: rows.map((r) => ({
           cells: [
             { text: r.name, mono: true, sub: r.providerName },
             { text: count(r.calls), num: true },
             { text: count((r.input || 0) + (r.output || 0)), num: true },
-            { text: money(r.cost), num: true, primary: true },
-            { text: count(r.errors), num: true, bad: r.errors > 0 },
+            { text: cost(r.cost, r.provider), num: true, primary: true },
+            successRate(r),
           ],
         })),
         empty: t.empty,
@@ -357,15 +449,15 @@
     if (tab === "providers") {
       const rows = Array.isArray(data?.providers) ? data.providers : [];
       return {
-        columns: [{ label: t.providers }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, { label: t.errors, num: true }, { label: t.keys, num: true }],
+        columns: [{ label: t.providers }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, { label: t.keys, num: true }, successColumn],
         rows: rows.map((r) => ({
           cells: [
             { text: r.name, sub: r.id },
             { text: count(r.calls), num: true },
             { text: count((r.input || 0) + (r.output || 0)), num: true },
-            { text: money(r.cost), num: true, primary: true },
-            { text: count(r.errors), num: true, bad: r.errors > 0 },
+            { text: cost(r.cost, r.id), num: true, primary: true },
             { text: r.keys ? String(r.keys) : "—", num: true },
+            successRate(r),
           ],
         })),
         empty: t.empty,
@@ -394,8 +486,8 @@
               },
               { text: count(n.calls), num: true },
               { text: count((n.input || 0) + (n.output || 0)), num: true },
-              { text: money(n.cost), num: true, primary: true },
-              { text: count(n.errors), num: true, bad: n.errors > 0 },
+              { text: cost(n.cost, p.id), num: true, primary: true },
+              successRate(n),
             ],
           });
           if (!isOpen) continue;
@@ -406,8 +498,8 @@
                 { text: m.name, mono: true, muted: true },
                 { text: count(m.calls), num: true, muted: true },
                 { text: count((m.input || 0) + (m.output || 0)), num: true, muted: true },
-                { text: money(m.cost), num: true, muted: true, primary: true },
-                { text: count(m.errors), num: true, muted: true, bad: m.errors > 0 },
+                { text: cost(m.cost, p.id), num: true, muted: true, primary: true },
+                successRate(m, true),
               ],
             });
           }
@@ -419,7 +511,7 @@
           { label: t.calls, num: true },
           { label: t.tokens, num: true },
           { label: t.cost, num: true },
-          { label: t.errors, num: true },
+          successColumn,
         ],
         rows,
         empty: t.empty,
@@ -434,15 +526,15 @@
           { label: t.calls, num: true },
           { label: t.tokens, num: true },
           { label: t.cost, num: true },
-          { label: t.errors, num: true },
+          successColumn,
         ],
         rows: list.map((a) => ({
           cells: [
             { text: a.name, sub: a.id !== a.name ? a.id : "" },
             { text: count(a.calls), num: true },
             { text: count((a.input || 0) + (a.output || 0)), num: true },
-            { text: money(a.cost), num: true, primary: true },
-            { text: count(a.errors), num: true, bad: a.errors > 0 },
+            { text: cost(a.cost), num: true, primary: true },
+            successRate(a),
           ],
         })),
         empty: t.empty,

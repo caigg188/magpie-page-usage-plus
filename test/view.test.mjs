@@ -75,20 +75,27 @@ test("数字格式", () => {
 
 test("语言：zh 前缀都当中文", () => {
   assert.equal(V.text("zh").title, "用量速览Pro");
-  assert.equal(V.text("zh").dataUpdated, "数据更新于");
+  assert.equal(V.text("zh").dataUpdated, "更新于");
   assert.equal(V.text("zh-TW").title, "用量速览Pro");
   assert.equal(V.text("en").title, "Usage Glance Pro");
   assert.equal(V.text("ja").title, "Usage Glance Pro");
 });
 
-test("磁贴四项，错误为 0 时不标红", () => {
-  const tiles = V.tiles(data, "zh");
-  assert.equal(tiles.length, 4);
-  assert.equal(tiles[0].value, "2,082");
-  assert.equal(tiles[1].bad, true);
-  assert.ok(tiles[2].sub.includes("输入"));
-  const clean = V.tiles({ ...data, totals: { ...data.totals, errors: 0 } }, "zh");
-  assert.ok(!clean[1].bad);
+test("磁贴按调用、Token、费用、耗时排列，调用结果不把取消记作成功或失败", () => {
+  const tiles = V.tiles({
+    ...data,
+    totals: { ...data.totals, canceled: 2 },
+    timing: { durationMs: 188_280_000, fastest: 214.8, slowest: 12.6, average: 86.44 },
+  }, "zh");
+  assert.deepEqual(plain(tiles.map(({ key }) => key)), ["calls", "tokens", "cost", "timing"]);
+  const [calls, tokens, , timing] = tiles;
+  assert.equal(calls.value, "2,082");
+  assert.deepEqual(plain(calls.readings.map(({ label, value }) => [label, value])), [["成功", "2,072"], ["失败", "8"]]);
+  assert.equal(calls.note, "取消 2 次");
+  assert.ok(tokens.sub.includes("输入"));
+  assert.equal(timing.value, "52 小时 18 分");
+  assert.deepEqual(plain(timing.readings.map(({ value }) => value)), ["214.8", "12.6", "86.4"]);
+  assert.equal(V.tiles(data, "zh")[3].value, "—");
 });
 
 test("类目卡给出占调用总数的比例", () => {
@@ -104,6 +111,45 @@ test("时序柱按最大值归一", () => {
   assert.equal(bars[1].h, 1);
   assert.equal(bars[0].h, 0.5);
   assert.deepEqual(plain(labels), ["10", "11"]);
+});
+
+test("趋势可按请求或输入加输出绘图，未知 Token 与零区分", () => {
+  const overview = { series: [
+    { calls: 12, input: 5, output: 5, cacheRead: 10000 },
+    { calls: 2, input: 15, output: 10, cacheRead: 0 },
+    { calls: 4, input: 3, output: null },
+    { calls: 0, input: 0, output: 0 },
+  ] };
+  const calls = V.bars(overview, "zh", "calls").bars;
+  const tokens = V.bars(overview, "zh", "tokens").bars;
+  assert.deepEqual(plain(calls.map(({ value }) => value)), [12, 2, 4, 0]);
+  assert.deepEqual(plain(tokens.map(({ value }) => value)), [10, 25, null, 0]);
+  assert.deepEqual(plain(tokens.map(({ h }) => h)), [0.4, 1, 0, 0]);
+  assert.equal(tokens[0].tokens[2].value, "10K");
+});
+
+test("费用在汇总与供应商模式下使用对应币种，并从美元换算一次", () => {
+  const fixture = {
+    ...data,
+    totals: { cost: 2 },
+    series: [{ label: "10", cost: 2 }],
+    models: [
+      { provider: "cn", name: "a", cost: 2 },
+      { provider: "us", name: "b", cost: 2 },
+    ],
+    providers: [{ id: "cn", name: "CNY", cost: 2 }],
+    billing: { currency: "provider", totalCurrency: "usd", rate: 7, yuanProviders: ["cn"] },
+  };
+  assert.equal(V.tiles(fixture, "zh")[2].value, "$2.00");
+  assert.equal(V.bars(fixture, "zh").bars[0].details[1].value, "$2.00");
+  assert.deepEqual(plain(V.table(fixture, "models", "zh").rows.map((row) => row.cells[3].text)), ["¥14.00", "$2.00"]);
+  assert.equal(V.table(fixture, "providers", "zh").rows[0].cells[3].text, "¥14.00");
+  fixture.billing.totalCurrency = "cny";
+  assert.equal(V.tiles(fixture, "zh")[2].value, "¥14.00");
+  assert.equal(V.table(fixture, "agents", "zh").rows[0].cells[3].text, "¥700.00");
+  fixture.billing.currency = "cny";
+  assert.equal(V.bars(fixture, "zh").bars[0].details[1].value, "¥14.00");
+  assert.equal(V.table(fixture, "models", "zh").rows[1].cells[3].text, "¥14.00");
 });
 
 test("趋势详情按 Magpie 的日期和本地小时显示精确调用数、费用和零值", () => {
@@ -184,6 +230,26 @@ test("空数据给空态文案而不是空表", () => {
   assert.equal(spec.empty, "这段时间没有数据。");
 });
 
+test("用量表末列给出两位小数的成功率和失败次数", () => {
+  const models = V.table({
+    models: [
+      { name: "partial", calls: 4928, errors: 14 },
+      { name: "canceled", calls: 4, canceled: 1 },
+      { name: "full", calls: 10 },
+      { name: "empty", calls: 0 },
+    ],
+  }, "models", "zh");
+  assert.equal(models.columns.at(-1).label, "成功率");
+  assert.deepEqual(plain(models.rows.map(({ cells }) => {
+    const { text, sub } = cells.at(-1);
+    return [text, sub];
+  })), [["99.72%", "失败 14 次"], ["75.00%", "失败 0 次"], ["100.00%", "失败 0 次"], ["—", "失败 0 次"]]);
+  assert.deepEqual(plain(V.table(data, "providers", "en").columns.slice(-2).map(({ label }) => label)), ["Keys", "Success rate"]);
+  const agent = V.table(data, "agents", "en").rows[0].cells.at(-1);
+  assert.equal(agent.text, "99.78%");
+  assert.equal(agent.sub, "Failed 2");
+});
+
 test("账号页：默认收起，展开后多出模型行，key 与账号有不同副标题", () => {
   const accounts = [
     {
@@ -214,6 +280,8 @@ test("账号页：默认收起，展开后多出模型行，key 与账号有不�
   const modelRows = open.rows.filter((r) => r.depth === 1);
   assert.equal(modelRows.length, 1);
   assert.equal(modelRows[0].cells[0].text, "gpt-x");
+  assert.equal(modelRows[0].cells.at(-1).text, "100.00%");
+  assert.equal(modelRows[0].cells.at(-1).sub, "失败 0 次");
   const keyRow = open.rows.find((r) => r.cells && r.cells[0].text === "#56dc4874");
   assert.equal(keyRow.cells[0].sub, "Key");
   assert.equal(keyRow.expandable, false);
@@ -251,7 +319,7 @@ test("Tavily 额度文案：有上限、不限量、读不到", () => {
 
 test("Agent 页保留调用量与费用数值", () => {
   const spec = V.table(data, "agents", "zh");
-  assert.deepEqual(plain(spec.columns.map((c) => c.label)), ["Agent", "调用", "Token", "费用", "错误"]);
+  assert.deepEqual(plain(spec.columns.map((c) => c.label)), ["Agent", "调用", "Token", "费用", "成功率"]);
   assert.equal(spec.rows.length, 2);
   assert.equal(spec.rows[0].cells[0].text, "Codex");
   assert.equal(spec.rows[0].cells[3].text, "$100.00");

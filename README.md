@@ -10,9 +10,11 @@ magpie plugin add npm:magpie-page-usage-plus   # 前缀 npm: 必需，短名会�
 
 装完左侧栏 **插件** 组里出现「用量速览Pro」。没出现就把它关一次再开（或 ⌘R 重载窗口），宿主会重新加载。
 
-## 用量总览
+## 用量预览
 
-费用、调用、Token 和错误集中在顶部。调用趋势按小时或天显示，悬浮或点选可查看调用、费用、错误、输入、输出、缓存读和总 Token。图表提示用 K/M/B 缩写 Token，缓存读单列。
+顶部显示调用总数与成功、失败次数，以及 Token、总费用和累积耗时。耗时卡展示有流式计时记录的最快、最慢和平均输出速度，平均值按输出 Token 总数除以对应输出时间计算。宽窗口左侧显示明细，右侧显示趋势和工具用量，窄窗口按顺序排列。调用趋势可切换「请求 / Token」，按小时或天显示。Token 柱表示输入与输出之和。悬浮或点选可查看费用、错误和单列的缓存读取量。
+
+页面颜色随 Magpie 主题。用量费用读取 Magpie 的美元、人民币或按供应商设置，汇总费用采用设置中的汇总币种。人民币换算使用 Magpie 本机缓存的汇率，缺少缓存时采用 Magpie 的离线默认值。按供应商显示时，本地配置和目录缓存用于识别人民币定价渠道。渠道余额采用供应商返回的金额、币种或积分。
 
 **七个页签**：
 
@@ -20,13 +22,13 @@ magpie plugin add npm:magpie-page-usage-plus   # 前缀 npm: 必需，短名会�
 |---|---|---|
 | 模型 | 按「模型 + 供应商」合并（网关原始数据是按账号拆行的） | 费用 |
 | Agent | 谁在花钱：Codex、DeepSeek Harness、Hermes、Claude Code、magpie 自己…… | 费用 |
-| 供应商 | 每个供应商的调用、Token、费用、错误，以及它在用的 key 数 | 费用 |
+| 供应商 | 每个供应商的调用、Token、费用、成功率，以及它在用的 key 数 | 费用 |
 | 账号 | 供应商 → 账号（订阅）或 `#key`（按量付费）→ 模型，点一行展开 | 费用 |
 | 搜索 | Tavily 每把 key 的官方额度、搜索趋势、模型自带搜索、各渠道每把 key 的明细 | 次数 |
 | 生图 | 按「渠道 + 模型」列次数、失败、耗时，外加成功率与趋势 | 次数 |
 | MCP | 按服务器分组，每个工具的调用、失败、耗时 | 次数 |
 
-首次打开优先读取当前周期的总览，分类次数随后更新。搜索和 MCP 的明细在打开相应页签时加载，Tavily 额度单独读取。切换周期或页签时，保留当前内容，等目标数据就绪再切换。
+模型、Agent、供应商和账号的明细末列显示保留两位小数的成功率和失败次数。首次打开优先读取当前周期的总览，分类次数和耗时随后更新。搜索和 MCP 的明细在打开相应页签时加载，Tavily 额度单独读取。切换周期或页签时，保留当前内容，等目标数据就绪再切换。
 
 ## 渠道余额
 
@@ -83,7 +85,7 @@ magpie 窗口
 | `GET /v1/magpie/quotas?kept=1`、`GET /v1/magpie/accounts` | Magpie 保存的订阅、套餐、API Key 额度及当前渠道清单 | 只读取 Magpie 本机快照。旧版若缺少账号接口，清单只覆盖已保存额度的项目 |
 | `GET /v1/magpie/usage/requests?purpose=kind:web_search` | 搜索明细（渠道、key、耗时、状态） | `limit` 上限 500，按页翻完 |
 | `GET /v1/magpie/usage/requests?purpose=kind:mcp` | MCP 工具调用（服务器、工具、耗时） | 同上 |
-| `~/.config/magpie/usage.jsonl` | 生图（`operation=generate_content`） | 网关接口没有 operation 过滤，见下 |
+| `~/.config/magpie/usage.jsonl` | 请求计时和生图（`operation=generate_content`） | 提取当前周期的计时。生图见下 |
 | `~/.config/magpie/providers.json` | 搜索渠道与 key 清单 | 用来列出「配了但没用过」的 key |
 | `https://api.tavily.com/usage` | Tavily 每把 key 已用 / 上限 / 套餐 | 只在服务端问，5 分钟缓存一次（落盘，429 退避 10 分钟） |
 

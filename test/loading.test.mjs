@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHandler } from "../lib/server.mjs";
 
@@ -75,6 +77,90 @@ test("首屏只等摘要，类目计数只要一行，搜索和 MCP 明细仍按
   assert.deepEqual(calls.splice(0), [["30d", "kind:mcp", "500", "0"], ["30d", "kind:mcp", "500", "500"]]);
   assert.deepEqual(await get("period=30d&section=mcp"), mcp);
   assert.deepEqual(calls, []);
+});
+
+test("耗时按汇总的周期在首屏之外统计，排除重试、清除项和不可测速的结果", async (t) => {
+  const config = await mkdtemp(join(tmpdir(), "usage-plus-timing-"));
+  t.after(() => rm(config, { recursive: true, force: true }));
+  const snapshot = "2020-01-03T02:00:00Z";
+  const record = (fields) => ({ t: snapshot, provider: "fixture", model: "model", ...fields });
+  const rows = [
+    record({ t: "2020-01-02T23:59:59Z", ms: 99000, ttft_ms: 200, out: 22 }),
+    record({ ms: 3000, ttft_ms: 1000, out: 300 }),
+    record({ ms: 6000, ttft_ms: 1000, out: 100 }),
+    record({ route_id: 7, ms: 500, status: 500 }),
+    record({ route_id: 7, ms: 3000, ttft_ms: 1000, out: 100 }),
+    record({ route_id: 8, ms: 1000, status: 500 }),
+    record({ ms: 2000, ttft_ms: 500, out: 150, canceled: true }),
+    record({ ms: 1000, ttft_ms: 500, out: 110, flow_ms: 50 }),
+    record({ ms: 2000 }),
+    record({ ms: 99000, handed_on: true }),
+    record({ ms: 99000, source: "probe" }),
+    record({ ms: 99000, model: "cleared" }),
+    record({ t: "2999-01-03T02:00:00Z", ms: 99000 }),
+  ];
+  await Promise.all([
+    writeFile(join(config, "settings.json"), JSON.stringify({
+      usageCleared: [{ at: Date.parse(snapshot), provider: "fixture", model: "cleared" }],
+    })),
+    writeFile(join(config, "usage.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n") + "\n{"),
+  ]);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    calls.push(String(input));
+    assert.equal(input, "http://127.0.0.1:3425/v1/magpie/usage?period=today");
+    return Response.json({ since: "2020-01-03T00:00:00Z", calls: 7, errors: 1, canceled: 1 });
+  });
+  const base = await serve(t, { dir: config, billingCacheDir: config });
+  const get = (section) => nativeFetch(`${base}/api/data?section=${section}`).then((res) => res.json());
+  const overview = await get("overview");
+  assert.equal(overview.timing, undefined);
+  assert.equal(overview.totals.canceled, 1);
+  assert.deepEqual((await get("timing")).timing, { durationMs: 18_000, fastest: 150, slowest: 20, average: 500_000 / 9000 });
+  assert.equal(calls.length, 1);
+});
+
+test("用量摘要读取 Magpie 计费设置和本机汇率，刷新后采用新设置", async (t) => {
+  const config = await mkdtemp(join(tmpdir(), "usage-plus-billing-"));
+  t.after(() => rm(config, { recursive: true, force: true }));
+  const cache = join(config, "cache");
+  await mkdir(cache);
+  const settings = join(config, "settings.json");
+  const privateMarker = ["private", "fixture", "value"].join("-");
+  const vendor = [
+    { id: "native", preset: "deepseek", chat: "https://api.deepseek.com/v1", key: privateMarker },
+    { id: "relay", preset: "deepseek", chat: "https://api.relay.example/v1" },
+    { id: "regional", chat: "https://api.example.cn/v1" },
+    { id: "custom", catalog: "fixture-cn", chat: "https://api.example.test/v1" },
+    { id: "unused", chat: "https://unused.example.cn/v1" },
+  ];
+  await Promise.all([
+    writeFile(settings, JSON.stringify({ currency: "cny", fixture: privateMarker })),
+    writeFile(join(cache, "fxrate.json"), JSON.stringify({ rate: 6.8 })),
+    writeFile(join(cache, "models.json"), JSON.stringify({ "fixture-cn": { api: "https://api.example.test" } })),
+    writeFile(join(config, "providers.json"), JSON.stringify({ providers: vendor })),
+  ]);
+
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(input, "http://127.0.0.1:3425/v1/magpie/usage?period=today");
+    return Response.json({ cost: 2, providers: vendor.slice(0, -1).map(({ id }) => ({ id })) });
+  });
+  const base = await serve(t, { dir: config, billingCacheDir: cache });
+  const get = () => nativeFetch(`${base}/api/data?section=overview&refresh=1`).then((res) => res.json());
+
+  const cny = await get();
+  assert.equal(cny.totals.cost, 2);
+  assert.deepEqual(cny.billing, { currency: "cny", totalCurrency: "cny", rate: 6.8, yuanProviders: [] });
+  assert.ok(!JSON.stringify(cny).includes(privateMarker));
+  await writeFile(settings, JSON.stringify({ currency: "provider", totalCurrency: "usd" }));
+  const provider = await get();
+  assert.deepEqual(provider.billing, {
+    currency: "provider", totalCurrency: "usd", rate: 6.8, yuanProviders: ["native", "regional", "custom"],
+  });
+  assert.equal(provider.totals.cost, 2);
+  assert.ok(!JSON.stringify(provider).includes(privateMarker));
+  await writeFile(settings, JSON.stringify({ currency: "usd" }));
+  assert.deepEqual((await get()).billing, { currency: "usd" });
 });
 
 test("余额接口需要本地页面的令牌，且只读取 Magpie 快照", async (t) => {
@@ -177,6 +263,11 @@ test("页头使用安装包版本，桌面 GitHub 链接只允许持令牌的 PO
   const html = await (await nativeFetch(base)).text();
   assert.equal(html.match(/name="usage-plus-version" content="([^"]+)"/)?.[1], manifest.version);
   assert.equal(html.match(/name="usage-plus-repository" content="([^"]+)"/)?.[1], new URL(manifest.homepage).origin + new URL(manifest.homepage).pathname);
+  const icon = await nativeFetch(`${base}/icon.png`);
+  assert.equal(icon.headers.get("Content-Type"), "image/png");
+  const iconFile = await readFile(new URL(`../${manifest.magpie.page.icon}`, import.meta.url));
+  assert.deepEqual(Buffer.from(await icon.arrayBuffer()), iconFile);
+  assert.equal(manifest.magpie.icon, `data:image/png;base64,${iconFile.toString("base64")}`);
   const token = html.match(/name="usage-plus-balance-token" content="([^"]+)"/)?.[1];
   assert.ok(token);
   const path = `${base}/api/repository?url=https://example.test`;
