@@ -1,5 +1,5 @@
 // 真界面的接线：先画用量汇总，再补类目计数和当前页签的明细。
-// 主题由带路页通过查询参数带过来（沙盒 frame 没有 localStorage，也不持久化选择）。
+// 带路页传入初始主题，宿主通过消息同步之后的主题变化。
 (() => {
   const V = globalThis.UsagePlusView;
   const $ = (id) => document.getElementById(id);
@@ -34,25 +34,33 @@
       signal,
     ),
   });
+  const themeProperties = {
+    bg: "color", card: "color", fg: "color", muted: "color", line: "color",
+    accent: "color", "accent-soft": "color", "accent-fg": "color", red: "color",
+    font: "font-family", code: "font-family",
+  };
 
-  // 主题：带路页把 magpie 的 --magpie-* 值塞进 ?t=，这里原样写回 :root
-  function applyTheme() {
-    const dark = params.get("theme");
-    if (dark === "dark" || dark === "light") {
-      document.documentElement.style.colorScheme = dark === "dark" ? "dark" : "light";
-      document.documentElement.dataset.theme = dark;
+  function applyTheme(mode, tokens) {
+    const root = document.documentElement;
+    if (mode === "dark" || mode === "light") {
+      root.style.colorScheme = mode;
+      root.dataset.theme = mode;
     }
-    const raw = params.get("t");
-    if (!raw) return;
-    try {
-      const tokens = JSON.parse(raw);
-      for (const [k, v] of Object.entries(tokens || {})) {
-        if (typeof v === "string" && v.trim()) document.documentElement.style.setProperty("--magpie-" + k, v);
-      }
-    } catch {
-      /* 主题带不过来就用 CSS 里的默认值 */
+    for (const [key, property] of Object.entries(themeProperties)) {
+      const value = tokens?.[key];
+      const name = "--magpie-" + key;
+      if (typeof value === "string" && value.length <= 200 && CSS.supports(property, value)) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
     }
+    balanceTrend.redraw();
   }
+
+  window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (window.parent === window || event.source !== window.parent || message?.magpie !== 1 || message.event !== "theme") return;
+    const { dark, tokens } = message.data || {};
+    if (typeof dark === "boolean" && tokens && typeof tokens === "object") applyTheme(dark ? "dark" : "light", tokens);
+  });
 
   function words() {
     const t = V.text(lang);
@@ -850,7 +858,9 @@
     startAnnualHeatmap();
   });
 
-  applyTheme();
+  let initialTokens;
+  try { initialTokens = JSON.parse(params.get("t")); } catch { /* Use the default theme. */ }
+  applyTheme(params.get("theme"), initialTokens);
   words();
   setupHeader();
   bindChart();

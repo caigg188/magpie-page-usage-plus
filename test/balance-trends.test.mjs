@@ -33,8 +33,12 @@ test("attributes only same-day cash drops and keeps refill, gap, zero and open-d
   const [line] = result.series;
   assert.equal(line.unit, "¥");
   assert.equal(line.days.length, 30);
-  assert.deepEqual(expectDay(line, 7), { date: key(7), at: at(7, 22), value: 145, change: 20, spend: 25, reset: false });
-  assert.deepEqual(expectDay(line, 8), { date: key(8), at: null, value: null, change: null, spend: null, reset: false });
+  assert.deepEqual(expectDay(line, 7), {
+    date: key(7), at: at(7, 22), firstValue: 120, value: 145, change: 20, spend: 25, reset: false, event: "rise",
+  });
+  assert.deepEqual(expectDay(line, 8), {
+    date: key(8), at: null, firstValue: null, value: null, change: null, spend: null, reset: false, event: null,
+  });
   assert.deepEqual([expectDay(line, 9).change, expectDay(line, 9).spend], [null, null]);
   assert.deepEqual([expectDay(line, 10).change, expectDay(line, 10).spend], [0, 0]);
   assert.deepEqual([expectDay(line, 11).value, expectDay(line, 11).change, expectDay(line, 11).spend], [92, -3, null]);
@@ -86,9 +90,36 @@ test("requests the selected quota identity and preserves window resets and histo
   });
   assert.deepEqual(result.series.map((line) => line.name), ["Weekly", "5h"]);
   const day = expectDay(result.series[0], 8);
-  assert.deepEqual([day.reset, day.value, day.spend, day.change], [true, 80, 20, null]);
+  assert.deepEqual([day.reset, day.event, day.value, day.spend, day.change], [true, "reset", 80, 20, null]);
   assert.equal(expectDay(result.series[0], 10).change, null);
   assert.equal(expectDay(result.series[0], 11).value, null);
+});
+
+test("preserves the readings on both sides of a compressed gap and distinguishes a reset from a rise", async () => {
+  const result = await buildBalanceTrend({
+    now, target: { mode: "percent", base: "http://127.0.0.1:3425", user: "work", quota: { provider: "demo" } },
+    fetchImpl: async () => Response.json({ data: [{ provider: "demo", user: "work", lines: [
+      { name: "Weekly", points: [
+        share(6, 22, 8, 3, 10),
+        share(9, 8, 8, 3, 10), share(9, 22, 6, 3, 10),
+        share(10, 8, 100, 10, 17), share(10, 22, 93, 10, 17),
+        share(11, 8, 93, 10, 17), share(11, 9, 80, 10, 17), share(11, 12, 84, 10, 17),
+      ] },
+      { name: "Daily", points: [
+        share(10, 8, 20, 10, 11), share(10, 10, 70, 10, 11), share(10, 12, 65, 10, 11),
+        { at: at(11, 8), left: 70 },
+      ] },
+    ] }] }),
+  });
+  const [weekly, daily] = result.series;
+  assert.equal(expectDay(weekly, 7).value, null);
+  assert.equal(expectDay(weekly, 8).spend, null);
+  assert.deepEqual([expectDay(weekly, 6).value, expectDay(weekly, 9).firstValue, expectDay(weekly, 9).value], [8, 8, 6]);
+  assert.equal(expectDay(weekly, 9).change, null);
+  assert.deepEqual([expectDay(weekly, 10).event, expectDay(weekly, 10).spend, expectDay(weekly, 10).change], ["reset", 7, null]);
+  assert.deepEqual([expectDay(weekly, 11).event, expectDay(weekly, 11).spend, expectDay(weekly, 11).change], ["rise", 13, -9]);
+  assert.deepEqual([expectDay(daily, 10).event, expectDay(daily, 10).spend], ["rise", 5]);
+  assert.equal(expectDay(daily, 11).event, "cycle");
 });
 
 test("history targets do not use ambiguous labels or equate an unnamed balance with a particular key", async () => {

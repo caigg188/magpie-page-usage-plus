@@ -5,13 +5,16 @@
       latestAmount: "最近余额", lastAmount: "最后余额", latestQuota: "最近剩余额度",
       spend: "当日消耗", estimate: "当日消耗估算", balanceChange: "余额变化", quotaChange: "额度变化",
       comparison: "与前一日最后读数比较", points: "百分点", time: "最后读数", today: "今天 · 截至",
-      asOf: "截至", reset: "跨额度周期", missing: "当天无读数", noHistory: "Magpie 暂无该渠道的历史读数。",
+      asOf: "截至", missing: "当天无读数", flat: "持平", noHistory: "Magpie 暂无该渠道的历史读数。",
+      events: { reset: "额度重置", cycle: "额度周期切换", rise: "读数回升" },
+      dashKey: "缺读 / 跨周期", resetKey: "重置 / 换周期", riseKey: "回升",
+      sameEndpoints: (value) => "前后读数均为 " + value,
       noDays: "所选范围内暂无读数。", loading: "正在读取历史读数…", unsupported: "当前 Magpie 未提供此类历史读数。",
       permission: "Magpie 未授权读取该历史。", failure: "暂时读不到历史读数。", retry: "重试",
       range: "趋势日期范围", close: "关闭趋势卡片", window: "额度窗口", currency: "余额单位",
       chart: "每日余额与消耗图。使用左右方向键切换日期。",
-      amountNote: "消耗按当天读数下降量估算，缺读日期留空",
-      quotaNote: "消耗按同周期的读数下降量估算，缺读日期留空",
+      amountNote: "消耗按当天读数下降量估算",
+      quotaNote: "消耗按同周期的读数下降量估算",
       days: (n) => n + " 天",
     },
     en: {
@@ -19,14 +22,17 @@
       latestAmount: "Latest balance", lastAmount: "Last balance", latestQuota: "Latest allowance",
       spend: "Est. daily use", estimate: "Estimated daily use", balanceChange: "Balance change", quotaChange: "Allowance change",
       comparison: "Compared with the previous day's last reading", points: "pp", time: "Last read",
-      today: "Today · As of", asOf: "As of", reset: "Across an allowance reset", missing: "No reading",
+      today: "Today · As of", asOf: "As of", missing: "No reading", flat: "Unchanged",
+      events: { reset: "Allowance reset", cycle: "New allowance cycle", rise: "Reading increased" },
+      dashKey: "Gap / cycle boundary", resetKey: "Reset / new cycle", riseKey: "Increase",
+      sameEndpoints: (value) => "Both readings: " + value,
       noHistory: "Magpie has no history for this entry.", noDays: "No readings in this range.", loading: "Reading history…",
       unsupported: "This Magpie version does not provide this history.", permission: "Magpie has not granted access to this history.",
       failure: "Couldn't read balance history.", retry: "Retry", range: "Trend date range", close: "Close trend",
       window: "Allowance window", currency: "Balance unit",
       chart: "Daily balance and estimated use. Use the arrow keys to select a date.",
-      amountNote: "Usage is estimated from same-day drops. Missing days are blank.",
-      quotaNote: "Usage is estimated from drops within each allowance cycle. Missing days are blank.",
+      amountNote: "Usage is estimated from same-day drops.",
+      quotaNote: "Usage is estimated from drops within each allowance cycle.",
       days: (n) => n + " days",
     },
   };
@@ -37,9 +43,23 @@
     return ([1, 2, 2.5, 5, 10].find((step) => step * power >= value) || 10) * power;
   }
 
-  function balanceScale(days, percentage) {
+  function connections(days) {
+    const links = [];
+    let from = -1;
+    days.forEach((day, to) => {
+      if (day.value == null) return;
+      if (from >= 0) links.push({ from, to, gap: to > from + 1 });
+      from = to;
+    });
+    return links;
+  }
+
+  function balanceScale(days, links, percentage) {
     if (percentage) return [0, 100];
     const values = days.map((day) => day.value).filter(Number.isFinite);
+    for (const { gap, to } of links) {
+      if (gap && !days[to].reset && Number.isFinite(days[to].firstValue)) values.push(days[to].firstValue);
+    }
     const min = Math.min(...values);
     const max = Math.max(...values);
     const spread = max - min || Math.max(Math.abs(max) * .06, .01);
@@ -48,7 +68,7 @@
     return [low, low + 4 * step];
   }
 
-  function drawChart(surface, days, selected, percentage, axisLabel) {
+  function drawChart(surface, days, links, selected, percentage, axisLabel) {
     const { width, height } = surface.getBoundingClientRect();
     if (!width || !height) return;
     const ctx = surface.getContext("2d");
@@ -74,17 +94,20 @@
     const step = (end - start) / days.length;
     const first = start + step / 2;
     const x = (index) => first + index * step;
-    const [low, high] = balanceScale(days, percentage);
+    const [low, high] = balanceScale(days, links, percentage);
     const spendMax = tickStep(Math.max(0, ...days.map((day) => day.spend ?? 0)) / 4) * 4;
     const balanceY = (value) => bottom - (value - low) * (bottom - top) / (high - low);
     const spendY = (value) => bottom - value * (bottom - top) / spendMax;
     const selectedX = x(selected);
 
-    function box(x, y, w, h, radius, fill, stroke) {
+    function box(x, y, w, h, radius, fill, stroke, opacity = 1) {
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, radius);
+      ctx.save();
+      ctx.globalAlpha *= opacity;
       ctx.fillStyle = fill;
       ctx.fill();
+      ctx.restore();
       if (stroke) {
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 1;
@@ -102,8 +125,25 @@
     }
 
     function dot(index, active) {
+      const day = days[index];
+      const pointX = x(index);
+      const pointY = balanceY(day.value);
+      const radius = active ? 5.5 : 4.5;
       ctx.beginPath();
-      ctx.arc(x(index), balanceY(days[index].value), active ? 5 : 2.6, 0, Math.PI * 2);
+      if (day.event === "rise") {
+        ctx.moveTo(pointX, pointY - radius);
+        ctx.lineTo(pointX + radius, pointY + radius * .67);
+        ctx.lineTo(pointX - radius, pointY + radius * .67);
+        ctx.closePath();
+      } else if (day.reset) {
+        ctx.moveTo(pointX, pointY - radius);
+        ctx.lineTo(pointX + radius, pointY);
+        ctx.lineTo(pointX, pointY + radius);
+        ctx.lineTo(pointX - radius, pointY);
+        ctx.closePath();
+      } else {
+        ctx.arc(pointX, pointY, active ? 5 : 2.6, 0, Math.PI * 2);
+      }
       ctx.fillStyle = card;
       ctx.fill();
       ctx.strokeStyle = accent;
@@ -134,30 +174,51 @@
       if (day.spend == null) return;
       const active = index === selected;
       const barHeight = Math.max(1, bottom - spendY(day.spend));
+      ctx.globalAlpha = active ? .9 : .58;
       box(x(index) - columnWidth / 2, bottom - barHeight, columnWidth, barHeight, Math.min(5, columnWidth * .22),
-        theme(active ? "--trend-column-active" : "--trend-column"), active ? accent : theme("--trend-column-stroke"));
+        accent, accent, active ? .56 : .38);
     });
+    ctx.globalAlpha = 1;
 
-    ctx.beginPath();
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    let connected = false;
-    days.forEach((day, index) => {
-      if (day.value == null) {
-        connected = false;
-        return;
+    const solidWidth = narrow ? 2 : 2.6;
+    for (const { from, to, gap } of links) {
+      const day = days[to];
+      const fromY = balanceY(days[from].value);
+      const toY = balanceY(day.value);
+      const toX = x(to);
+      const dashed = gap || day.reset;
+      ctx.setLineDash(dashed ? [4, 4] : []);
+      ctx.globalAlpha = dashed ? .63 : 1;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = dashed ? 1.7 : solidWidth;
+      ctx.beginPath();
+      ctx.moveTo(x(from), fromY);
+      if (day.reset) {
+        const stepX = toX - step * .34;
+        ctx.lineTo(stepX, fromY);
+        ctx.lineTo(stepX, toY);
+      } else if (gap && Number.isFinite(day.firstValue) && day.firstValue !== day.value) {
+        const firstX = toX - step * .27;
+        const firstY = balanceY(day.firstValue);
+        ctx.lineTo(firstX, firstY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = solidWidth;
+        ctx.beginPath();
+        ctx.moveTo(firstX, firstY);
       }
-      if (connected && !day.reset) ctx.lineTo(x(index), balanceY(day.value));
-      else ctx.moveTo(x(index), balanceY(day.value));
-      connected = true;
-    });
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = narrow ? 2 : 2.6;
-    ctx.stroke();
+      ctx.lineTo(toX, toY);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
     days.forEach((day, index) => {
       if (day.value == null || index === selected) return;
-      if (days.length === 7 || day.reset || days[index - 1]?.value == null || days[index + 1]?.value == null) dot(index, false);
+      if (days.length === 7 || day.event || day.reset || days[index - 1]?.value == null || days[index + 1]?.value == null) dot(index, false);
     });
 
     ctx.globalAlpha = .58;
@@ -182,7 +243,7 @@
     const chip = ctx.measureText(label).width + 15;
     const chipX = Math.max(chip / 2, Math.min(width - chip / 2, selectedX));
     box(chipX - chip / 2, bottom + 6, chip, 22, 5, accent);
-    ctx.fillStyle = card;
+    ctx.fillStyle = theme("--magpie-accent-fg") || card;
     ctx.fillText(label, chipX, bottom + 17);
     return { first, step };
   }
@@ -212,6 +273,7 @@
     let activeLine = 0;
     let period = 7;
     let days = [];
+    let links = [];
     let selected = 0;
     let pinned = 0;
     let geometry;
@@ -225,6 +287,9 @@
     close.setAttribute("aria-label", t.close);
     node("retry").textContent = t.retry;
     node("change-label").title = t.comparison;
+    node("key-dash").lastElementChild.textContent = t.dashKey;
+    node("key-reset").lastElementChild.textContent = t.resetKey;
+    node("key-rise").lastElementChild.textContent = t.riseKey;
     buttons.forEach((button) => { button.textContent = t.days(Number(button.dataset.days)); });
 
     function valueText(value, kind) {
@@ -243,7 +308,7 @@
 
     function draw() {
       if (root.open && !node("figure").hidden) {
-        geometry = drawChart(surface, days, selected, result.mode === "percent", axisLabel);
+        geometry = drawChart(surface, days, links, selected, result.mode === "percent", axisLabel);
       }
     }
 
@@ -256,10 +321,18 @@
       date.textContent = point.date.slice(5).replace("-", "/") + " " + weekDay.format(new Date(point.date + "T00:00:00Z"));
       const isToday = index === days.length - 1;
       const when = point.at ? (isToday ? t.today : t.time) + " " + clock.format(new Date(point.at)) : t.missing;
-      node("date-meta").textContent = point.reset ? when + " · " + t.reset : when;
+      let annotation = t.events[point.event] || (point.reset ? t.events.cycle : "");
+      if (!point.at) {
+        const gap = links.find(({ from, to }) => from < index && to > index);
+        const next = gap && days[gap.to];
+        if (next && !next.reset && days[gap.from].value === next.firstValue) {
+          annotation = t.sameEndpoints(valueText(next.firstValue, "balance"));
+        }
+      }
+      node("date-meta").textContent = annotation ? when + " · " + annotation : when;
       for (const [id, value] of [["balance", point.value], ["spend", point.spend], ["change", point.change]]) {
         const output = node(id);
-        output.textContent = valueText(value, id);
+        output.textContent = id === "change" && value === 0 ? t.flat : valueText(value, id);
         output.dataset.positive = id === "change" && value > 0;
         output.dataset.missing = value == null;
       }
@@ -278,6 +351,7 @@
       const line = result?.series[activeLine];
       if (!line) return;
       days = line.days.slice(-period);
+      links = connections(days);
       geometry = undefined;
       const percentage = result.mode === "percent";
       currency = /^[A-Z]{3}$/.test(line.unit)
@@ -296,6 +370,9 @@
       node("spend-label").textContent = t.spend;
       node("change-label").textContent = percentage ? t.quotaChange : t.balanceChange;
       node("note").textContent = percentage ? t.quotaNote : t.amountNote;
+      node("key-dash").hidden = !links.some(({ gap, to }) => gap || days[to].reset);
+      node("key-reset").hidden = !days.some((day) => day.reset && day.event !== "rise");
+      node("key-rise").hidden = !days.some((day) => day.event === "rise");
 
       const last = days.findLastIndex((day) => day.at);
       const keep = days.findIndex((day) => day.date === preferredDay);
@@ -406,7 +483,7 @@
         .find((button) => button.dataset.trendKey === trigger.dataset.trendKey);
       (target || document.querySelector("#pages [data-page=balances]"))?.focus({ preventScroll: true });
     });
-    return { open };
+    return { open, redraw: draw };
   }
 
   globalThis.UsagePlusBalanceTrend = { mount };
