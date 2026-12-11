@@ -121,6 +121,55 @@ test("余额接口需要本地页面的令牌，且只读取 Magpie 快照", asy
   assert.deepEqual(calls.sort(), ["/v1/magpie/accounts", "/v1/magpie/quotas?kept=1"]);
 });
 
+test("余额趋势在点击后按账号查询，复用余额页的权限和已读取的账号快照", async (t) => {
+  const calls = [];
+  const owner = "owner@example.invalid";
+  const observedAt = new Date(Date.now() - 60_000).toISOString();
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    assert.equal(url.origin, "http://127.0.0.1:3425");
+    calls.push(url.pathname);
+    if (url.pathname === "/v1/magpie/accounts") return Response.json({ data: [] });
+    if (url.pathname === "/v1/magpie/quotas") {
+      assert.equal(url.searchParams.get("kept"), "1");
+      return Response.json({ data: [
+        { provider: "demo", kind: "subscription", user: owner, windows: [{ name: "Weekly", remaining: 80 }] },
+      ] });
+    }
+    assert.equal(url.pathname, "/v1/magpie/quotas/history");
+    assert.equal(url.searchParams.get("provider"), "demo");
+    assert.equal(url.searchParams.get("user"), owner);
+    return Response.json({ data: [{ provider: "demo", user: owner, lines: [
+      { name: "Weekly", points: [{ at: observedAt, left: 80 }] },
+    ] }] });
+  });
+  const base = await serve(t);
+  const trendURL = (id) => `${base}/api/balances/trend?id=${id}`;
+  const denied = await nativeFetch(trendURL("0".repeat(32)), { headers: { Origin: "null" } });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("access-control-allow-origin"), null);
+  const html = await (await nativeFetch(base)).text();
+  const token = html.match(/name="usage-plus-balance-token" content="([^"]+)"/)?.[1];
+  const headers = { Origin: "null", Authorization: `Bearer ${token}` };
+  assert.equal((await nativeFetch(trendURL(owner), { headers })).status, 400);
+  assert.equal((await nativeFetch(trendURL("0".repeat(32)), { headers: { ...headers, Origin: "https://example.test" } })).status, 403);
+  assert.deepEqual(calls, []);
+
+  const data = await (await nativeFetch(base + "/api/balances", { headers })).json();
+  assert.match(data.items[0].trendId, /^[a-f0-9]{32}$/);
+  assert.equal(calls.length, 2);
+  assert.equal((await nativeFetch(trendURL("0".repeat(32)), { headers })).status, 404);
+  assert.equal(calls.length, 2);
+  const read = await nativeFetch(trendURL(data.items[0].trendId), { headers });
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get("cache-control"), "no-store");
+  const trend = await read.json();
+  assert.equal(trend.status, "available");
+  assert.ok(trend.series[0].days.some((day) => day.value === 80));
+  assert.doesNotMatch(JSON.stringify(trend), /example\.invalid/);
+  assert.deepEqual(calls, ["/v1/magpie/quotas", "/v1/magpie/accounts", "/v1/magpie/quotas/history"]);
+});
+
 test("页头使用安装包版本，桌面 GitHub 链接只允许持令牌的 POST", async (t) => {
   const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const calls = [];

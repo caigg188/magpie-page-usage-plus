@@ -6,8 +6,10 @@
 <title>用量速览Pro</title>
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./annual-heatmap.css">
+<link rel="stylesheet" href="./balance-trend.css">
 <script src="./view.js" defer></script>
 <script src="./balances.js" defer></script>
+<script src="./balance-trend.js" defer></script>
 <script src="./annual-scale.js" defer></script>
 <script src="./annual-heatmap.js" defer></script>
 <script src="./app.js" defer></script>
@@ -96,5 +98,54 @@
     <div id="balancePanel"></div>
   </section>
 </main>
+<dialog class="trend-dialog" id="balanceTrend" aria-labelledby="trend-title" aria-describedby="trend-account">
+  <header class="trend-header">
+    <div class="trend-title-block">
+      <span class="trend-icon" aria-hidden="true"><span class="trend-glyph"><i></i><i></i><i></i></span></span>
+      <div>
+        <h2 id="trend-title"></h2>
+        <p id="trend-account" class="trend-account"></p>
+      </div>
+    </div>
+    <div class="trend-commands">
+      <div class="seg trend-periods" id="trend-periods" role="group">
+        <button type="button" data-days="7" aria-pressed="true" autofocus></button>
+        <button type="button" data-days="30" aria-pressed="false"></button>
+      </div>
+      <button class="trend-close" type="button"></button>
+    </div>
+  </header>
+  <div class="trend-summary" id="trend-summary" hidden>
+    <div class="trend-latest">
+      <h3 class="trend-latest-title" id="trend-latest-title"></h3>
+      <strong id="trend-latest-value"></strong>
+      <time id="trend-latest-at"></time>
+      <select class="trend-window" id="trend-window" hidden></select>
+    </div>
+    <section class="trend-selection" id="trend-selection" aria-live="polite" aria-atomic="true">
+      <div class="trend-selection-head">
+        <time id="trend-date"></time>
+        <span id="trend-date-meta"></span>
+      </div>
+      <dl>
+        <div><dt id="trend-balance-label"></dt><dd id="trend-balance"></dd></div>
+        <div><dt id="trend-spend-label"></dt><dd id="trend-spend"></dd></div>
+        <div><dt id="trend-change-label"></dt><dd id="trend-change"></dd></div>
+      </dl>
+    </section>
+  </div>
+  <figure class="trend-figure" id="trend-figure" hidden>
+    <figcaption class="trend-legend">
+      <span><i class="trend-key trend-key-line" aria-hidden="true"></i><span id="trend-left-legend"></span></span>
+      <span><i class="trend-key trend-key-bar" aria-hidden="true"></i><span id="trend-right-legend"></span></span>
+    </figcaption>
+    <canvas class="trend-plot" id="trend-plot" tabindex="0"></canvas>
+  </figure>
+  <section class="trend-empty" id="trend-empty" role="status" hidden>
+    <p id="trend-status"></p>
+    <button class="trend-retry" id="trend-retry" type="button" hidden></button>
+  </section>
+  <footer class="trend-footer" id="trend-footer" hidden><span id="trend-note"></span></footer>
+</dialog>
 </body>
 </html>

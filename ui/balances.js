@@ -8,6 +8,7 @@
       reset: (date) => `${date} 重置`, expires: (date) => `${date} 到期`,
       cached: "上次读数", shared: "同账户共享", used: "已用", left: "剩余",
       providerBalance: "供应商余额", perKey: "Key 额度", accountQuota: "账号套餐", paygo: "按量上限剩余",
+      trend: (name) => `查看 ${name} 的趋势`,
       accountNumber: (n) => `账号 ${n}`, keyNumber: (n) => `Key ${n}`, channelNumber: (n) => `渠道 ${n}`, searchChannel: "搜索渠道",
       day: (n) => `${n} 天`, hour: (n) => `${n} 小时`, minute: (n) => `${n} 分钟`,
       daily: "每天", weekly: "每周", monthly: "每月", credits: "积分",
@@ -42,6 +43,7 @@
       accountNumber: (n) => `Account ${n}`, keyNumber: (n) => `Key ${n}`, channelNumber: (n) => `Provider entry ${n}`, searchChannel: "Search provider",
       day: (n) => `${n} ${n === 1 ? "day" : "days"}`, hour: (n) => `${n} ${n === 1 ? "hour" : "hours"}`,
       minute: (n) => `${n} ${n === 1 ? "minute" : "minutes"}`,
+      trend: (name) => `View trend for ${name}`,
       daily: "Daily", weekly: "Weekly", monthly: "Monthly", credits: "credits",
       extraCredits: "Extra credits", totalCredits: "Total credits", moreAllowances: "More allowances",
       currencies: { CNY: "CNY", USD: "USD", EUR: "EUR", JPY: "JPY", GBP: "GBP", HKD: "HKD" },
@@ -303,6 +305,37 @@
     return header;
   }
 
+  function trendLauncher(row, entry, f, openTrend) {
+    if (!openTrend) return row;
+    const { item, label, detailKey } = entry;
+    const name = [providerName(item), label].filter(Boolean).join(" · ");
+    const meta = row.firstChild;
+    const heading = meta.firstChild;
+    const button = element("button", "balance-trend-trigger");
+    button.type = "button";
+    button.dataset.trendKey = detailKey;
+    button.setAttribute("aria-label", f.t.trend(name));
+    button.setAttribute("aria-haspopup", "dialog");
+    const icon = element("span", "trend-glyph");
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(element("i"), element("i"), element("i"));
+    meta.insertBefore(button, heading);
+    button.append(heading, icon);
+
+    const open = () => openTrend({
+      trigger: button, name, id: item.trendId,
+      shared: item.sharedBalance ? f.t.shared : item.trendScope === "provider" ? f.t.providerBalance : "",
+      mode: item.kind === "subscription" || item.kind === "plan" ? "percent" : "amount",
+      reason: item.status === "unavailable" ? message(f.t, item.reason) : "",
+    });
+    button.addEventListener("click", open);
+    row.classList.add("balance-trend-row");
+    row.addEventListener("click", (event) => {
+      if (!event.target.closest("button, a, details")) open();
+    });
+    return row;
+  }
+
   function quotaRow(entry, f, openDetails) {
     const { item, searching, detailKey } = entry;
     const { t } = f;
@@ -400,26 +433,26 @@
     return { entries, node: render(entries) };
   }
 
-  function quotaPanel(entries, f, title, detail, openDetails) {
+  function quotaPanel(entries, f, title, detail, openDetails, openTrend) {
     const section = element("section", "quota-panel");
     section.append(panelHeading(f.t, title, detail));
-    section.append(...channelGroups(entries, f, (entry) => quotaRow(entry, f, openDetails)));
+    section.append(...channelGroups(entries, f, (entry) => trendLauncher(quotaRow(entry, f, openDetails), entry, f, openTrend)));
     return section;
   }
 
-  function unavailablePanel(entries, f) {
+  function unavailablePanel(entries, f, openTrend) {
     const section = element("section", "balance-unavailable");
     const detail = f.t.unavailableCount(entries.length, f.number(entries.length));
     section.append(panelHeading(f.t, "unavailable", detail));
     section.append(...channelGroups(entries, f, (entry) => {
       const row = element("div", "balance-unavailable-row");
       row.append(accountIdentity(entry, f), element("p", "", message(f.t, entry.item.reason)));
-      return row;
+      return trendLauncher(row, entry, f, openTrend);
     }));
     return section;
   }
 
-  function paint({ panel, coverage, snapshot, search, loading, error, lang }) {
+  function paint({ panel, coverage, snapshot, search, loading, error, lang, openTrend }) {
     const f = formatters(lang);
     const { t } = f;
     const state = renderedByPanel.get(panel) || {
@@ -446,11 +479,11 @@
     const shown = items.filter(({ item }) => item.status === "available" || item.status === "stale");
     const isPlan = ({ item, searching }) => !searching && (item.kind === "subscription" || item.kind === "plan");
     state.plans = sectionFrom(reuseSections && state.plans, shown.filter(isPlan),
-      (entries) => quotaPanel(entries, f, "plans", t.share, openDetails));
+      (entries) => quotaPanel(entries, f, "plans", t.share, openDetails, openTrend));
     state.keys = sectionFrom(reuseSections && state.keys, shown.filter((entry) => !isPlan(entry)),
-      (entries) => quotaPanel(entries, f, "keys", t.available, openDetails));
+      (entries) => quotaPanel(entries, f, "keys", t.available, openDetails, openTrend));
     state.unavailable = sectionFrom(reuseSections && state.unavailable, items.filter(({ item }) => item.status === "unavailable"),
-      (entries) => unavailablePanel(entries, f));
+      (entries) => unavailablePanel(entries, f, openTrend));
 
     // Reserve the same width this primary snapshot started with while the
     // optional search source settles, even if that source has no readable keys.
@@ -491,5 +524,8 @@
     updateChildren(panel, content);
   }
 
-  globalThis.UsagePlusBalances = { paint };
+  globalThis.UsagePlusBalances = {
+    paint,
+    windowLabel: (name, lang) => windowName(name, formatters(lang).t),
+  };
 })();

@@ -32,6 +32,10 @@ magpie plugin add npm:magpie-page-usage-plus   # 前缀 npm: 必需，短名会�
 
 余额按供应商归组，区分订阅账号、套餐和 API Key。订阅和套餐按各自窗口显示剩余比例及可用的重置时间。支持余额查询的按量付费渠道显示原币种金额，Tavily 显示剩余积分。暂时查不到的账号或 Key 集中在底部并显示原因。
 
+点渠道或具体账号可打开趋势卡片，切换近 7 天和 30 天。曲线取每天最后一次读数，柱形按同一天相邻快照的下降量估算消耗。悬浮或点选日期，可查看最后余额、消耗估算和较前一天的变化。订阅可切换额度窗口，消耗在同一个额度周期内计算。没有读数的地方留空，今天显示截至时间。
+
+趋势按需读取 Magpie 的历史。订阅来自额度历史接口，金额优先使用本机的 `balance-history.json`，该文件无对应读数时读取 Magpie 保存的近期卡片。不同账号、币种和额度窗口各自展示。快照的下降也可能包含供应商的额度调整，精确扣费请以供应商账单为准。
+
 打开余额页时读取额度。点击右上角刷新会重读 Magpie 的额度快照，Tavily 仍按自己的缓存和退避时间查询。需要 Magpie 渠道的最新厂商读数时，可先在 Magpie 的额度界面刷新。
 
 ## 年度 Token 热力图
@@ -66,6 +70,7 @@ magpie 窗口
       ├─ GET /                  界面 ui/*
       ├─ GET /api/data          用量数据
       ├─ GET /api/balances      渠道余额
+      ├─ GET /api/balances/trend  所选账号的日趋势
       └─ GET /api/usage/annual  年度日汇总
 ```
 
@@ -129,6 +134,7 @@ lib/data.mjs       数据装配与聚合（纯函数，可测）
 lib/gateway.mjs    网关用量接口（含翻页）
 lib/annual-usage.mjs  年度日汇总与缓存读取
 lib/balances.mjs      Magpie 额度快照与账号归组
+lib/balance-trends.mjs  Magpie 历史读取与日汇总
 lib/ledger.mjs     账本里取生图（按 mtime 缓存）
 lib/tavily.mjs     Tavily 额度（落盘缓存、429 退避）
 lib/config.mjs     配置目录 / 账本路径 / 网关地址

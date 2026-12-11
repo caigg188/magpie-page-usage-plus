@@ -26,6 +26,14 @@
   const ANNUAL_PRELOAD_PX = 120;
   const REFRESH_MS = 60_000;
   const lang = params.get("lang") || "zh";
+  const balanceTrend = globalThis.UsagePlusBalanceTrend.mount($("balanceTrend"), {
+    lang,
+    load: (id, signal) => fetchJSON(
+      `./api/balances/trend?${new URLSearchParams({ id })}`,
+      { Authorization: `Bearer ${readMeta("balance-token") || ""}` },
+      signal,
+    ),
+  });
 
   // 主题：带路页把 magpie 的 --magpie-* 值塞进 ?t=，这里原样写回 :root
   function applyTheme() {
@@ -583,8 +591,8 @@
     setTimeout(() => loadBackground(period, options), 0);
   }
 
-  async function fetchJSON(path, headers) {
-    const res = await fetch(path, { cache: "no-store", headers });
+  async function fetchJSON(path, headers, signal) {
+    const res = await fetch(path, { cache: "no-store", headers, signal });
     const data = await res.json();
     if (!res.ok || data?.error || !data || typeof data !== "object" || Array.isArray(data)) {
       throw new Error(data?.error || String(res.status));
@@ -670,6 +678,7 @@
       loading: !main.data && Boolean(main.pending),
       error: main.error,
       lang,
+      openTrend: balanceTrend.open,
     });
   }
 
