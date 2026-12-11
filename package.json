@@ -1,7 +1,7 @@
 {
   "name": "magpie-page-usage-plus",
-  "version": "0.1.6",
-  "description": "Magpie 的用量总览、年度 Token 热力图和渠道余额。按模型、Agent、供应商和账号查看用量，并查看订阅、套餐和 API Key 的可用额度。",
+  "version": "0.1.7",
+  "description": "用量速览Pro 是 Magpie 的用量与额度看板，提供用量明细、年度 Token 热力图和渠道余额趋势。",
   "type": "module",
   "main": "./index.mjs",
   "license": "MIT",
@@ -32,12 +32,10 @@
       "en": "Review recent model, agent, provider, account, search, image and MCP usage. Explore daily tokens in an annual heatmap and view subscription limits, API key balances and Tavily credits by channel."
     },
     "page": {
-      "title": "Usage Glance Pro",
+      "title": "magpie-page-usage-plus",
       "titles": {
         "zh": "用量速览Pro",
-        "zh-TW": "用量速覽Pro",
-        "ja": "使用量グランス Pro",
-        "de": "Nutzung Pro"
+        "zh-TW": "用量速览Pro"
       },
       "file": "page/index.html",
       "icon": "page/icon.png",
@@ -66,6 +64,7 @@
     "lib/",
     "page/",
     "ui/",
+    "docs/screenshots/",
     "README.md",
     "LICENSE",
     "NOTICE"

@@ -93,7 +93,7 @@
       retry: "重试",
     },
     en: {
-      title: "Usage Glance Pro",
+      title: "magpie-page-usage-plus",
       pageNav: "Pages",
       periodNav: "Usage period",
       usagePageNav: "Usage",

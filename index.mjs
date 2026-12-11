@@ -5,6 +5,7 @@
 // 服务已经在了。
 import { startServer } from "./lib/server.mjs";
 
+const PLUGIN_ID = "magpie-page-usage-plus";
 const DEFAULT_PORT = 3486;
 
 // 宿主重载（插件开关、更新、magpie 重启）会重新调用 server()。
@@ -20,14 +21,14 @@ function start(options = {}) {
     port: wanted,
     annualCacheDir: options?.annualCacheDir,
     handoff: true, // 宿主交接：新宿主接手时旧服务让出端口
-    onListening: (p) => console.log(`[usage+] listening on http://127.0.0.1:${p}`),
+    onListening: (p) => console.log(`[${PLUGIN_ID}] listening on http://127.0.0.1:${p}`),
   });
   return started;
 }
 
 // magpie 会把模块里每个导出函数都当插件调用，所以只导出默认对象。
 export default {
-  id: "magpie-page-usage-plus",
+  id: PLUGIN_ID,
   server: async (input, options) => {
     // 起服务是后台的事：立即返回，别让插件加载等端口
     start(options || input?.magpie?.options || {});

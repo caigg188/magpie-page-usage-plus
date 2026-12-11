@@ -65,6 +65,7 @@
 
   function words() {
     const t = V.text(lang);
+    document.title = t.title;
     document.documentElement.lang = String(lang).toLowerCase().startsWith("zh") ? "zh" : "en";
     document.querySelectorAll("[data-t]").forEach((el) => {
       const key = el.dataset.t;

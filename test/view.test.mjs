@@ -73,12 +73,18 @@ test("数字格式", () => {
   assert.equal(V.pct(1, 50_000), "<0.01%");
 });
 
-test("语言：zh 前缀都当中文", () => {
-  assert.equal(V.text("zh").title, "用量速览Pro");
+test("界面和插件清单使用同一套中英文名称", () => {
+  const { name, magpie } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(name, "magpie-page-usage-plus");
+  assert.equal(magpie.name, "用量速览Pro");
+  assert.equal(magpie.page.title, name);
+  for (const lang of ["zh", "zh-TW"]) {
+    assert.equal(magpie.page.titles[lang], magpie.name);
+    assert.equal(V.text(lang).title, magpie.name);
+  }
   assert.equal(V.text("zh").dataUpdated, "更新于");
-  assert.equal(V.text("zh-TW").title, "用量速览Pro");
-  assert.equal(V.text("en").title, "Usage Glance Pro");
-  assert.equal(V.text("ja").title, "Usage Glance Pro");
+  assert.equal(V.text("en").title, name);
+  assert.equal(V.text("ja").title, name);
 });
 
 test("磁贴按调用、Token、费用、耗时排列，调用结果不把取消记作成功或失败", () => {
