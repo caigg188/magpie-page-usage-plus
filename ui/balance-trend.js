@@ -55,12 +55,9 @@
     return links;
   }
 
-  function balanceScale(days, links, percentage) {
+  function balanceScale(days, percentage) {
     if (percentage) return [0, 100];
     const values = days.map((day) => day.value).filter(Number.isFinite);
-    for (const { gap, to } of links) {
-      if (gap && !startsNewCycle(days[to]) && Number.isFinite(days[to].firstValue)) values.push(days[to].firstValue);
-    }
     const min = Math.min(...values);
     const max = Math.max(...values);
     const spread = max - min || Math.max(Math.abs(max) * .06, .01);
@@ -95,7 +92,7 @@
     const step = (end - start) / days.length;
     const first = start + step / 2;
     const x = (index) => first + index * step;
-    const [low, high] = balanceScale(days, links, percentage);
+    const [low, high] = balanceScale(days, percentage);
     const spendMax = tickStep(Math.max(0, ...days.map((day) => day.spend ?? 0)) / 4) * 4;
     const balanceY = (value) => bottom - (value - low) * (bottom - top) / (high - low);
     const spendY = (value) => bottom - value * (bottom - top) / spendMax;
@@ -152,7 +149,8 @@
       ctx.stroke();
     }
 
-    ctx.font = (narrow ? "10px" : "11px") + " system-ui";
+    const font = `${style.fontSize} ${style.fontFamily}`;
+    ctx.font = font;
     ctx.textBaseline = "middle";
     const dark = document.documentElement.dataset.theme === "dark";
     ctx.globalAlpha = dark ? .14 : .08;
@@ -183,34 +181,14 @@
 
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
-    const solidWidth = narrow ? 2 : 2.6;
     for (const { from, to, gap } of links) {
-      const day = days[to];
-      const fromY = balanceY(days[from].value);
-      const toY = balanceY(day.value);
-      const toX = x(to);
       ctx.setLineDash(gap ? [4, 4] : []);
-      ctx.globalAlpha = gap ? .63 : 1;
+      ctx.globalAlpha = gap ? .65 : 1;
       ctx.strokeStyle = accent;
-      ctx.lineWidth = gap ? 1.7 : solidWidth;
+      ctx.lineWidth = gap ? 1.7 : 2.25;
       ctx.beginPath();
-      ctx.moveTo(x(from), fromY);
-      if (startsNewCycle(day)) {
-        const stepX = toX - step * .34;
-        ctx.lineTo(stepX, fromY);
-        ctx.lineTo(stepX, toY);
-      } else if (gap && Number.isFinite(day.firstValue) && day.firstValue !== day.value) {
-        const firstX = toX - step * .27;
-        const firstY = balanceY(day.firstValue);
-        ctx.lineTo(firstX, firstY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = solidWidth;
-        ctx.beginPath();
-        ctx.moveTo(firstX, firstY);
-      }
-      ctx.lineTo(toX, toY);
+      ctx.moveTo(x(from), balanceY(days[from].value));
+      ctx.lineTo(x(to), balanceY(days[to].value));
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -238,7 +216,7 @@
       if (Math.abs(x(index) - selectedX) < (narrow ? 35 : 42)) continue;
       ctx.fillText(shortDate(days[index]), x(index), bottom + 17);
     }
-    ctx.font = (narrow ? "600 10px" : "600 11px") + " system-ui";
+    ctx.font = `600 ${font}`;
     const label = shortDate(days[selected]);
     const chip = ctx.measureText(label).width + 15;
     const chipX = Math.max(chip / 2, Math.min(width - chip / 2, selectedX));
@@ -325,8 +303,8 @@
       if (!point.at) {
         const gap = links.find(({ from, to }) => from < index && to > index);
         const next = gap && days[gap.to];
-        if (next && !startsNewCycle(next) && days[gap.from].value === next.firstValue) {
-          annotation = t.sameEndpoints(valueText(next.firstValue, "balance"));
+        if (next && !startsNewCycle(next) && days[gap.from].value === next.value) {
+          annotation = t.sameEndpoints(valueText(next.value, "balance"));
         }
       }
       node("date-meta").textContent = annotation ? when + " · " + annotation : when;

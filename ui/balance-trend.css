@@ -43,7 +43,7 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   max-height: calc(100% - 36px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 19px;
+  border-radius: var(--radius);
   color: var(--fg);
   background: var(--card);
   box-shadow: 0 26px 90px -22px var(--trend-shadow), 0 5px 18px -9px var(--trend-shadow);
@@ -55,20 +55,20 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
 :root[data-theme="dark"] .trend-dialog::backdrop { background: rgb(0 0 0 / 56%); }
 .trend-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 24px 27px 20px;
+  padding: 18px 22px 16px;
 }
-.trend-title-block { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.trend-title-block { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .trend-icon {
   display: grid;
   place-items: center;
-  width: 44px;
+  width: 38px;
   aspect-ratio: 1;
   flex: none;
   border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--card));
-  border-radius: 13px;
+  border-radius: 10px;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 9%, var(--card));
 }
@@ -77,11 +77,10 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
 .trend-icon .trend-glyph i:nth-child(1) { height: 7px; }
 .trend-icon .trend-glyph i:nth-child(2) { height: 12px; }
 .trend-icon .trend-glyph i:nth-child(3) { height: 17px; }
-#trend-title { font-size: 21px; line-height: 1.35; letter-spacing: -.03em; }
-.trend-account { margin-block-start: 3px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.trend-account { margin-block-start: 2px; color: var(--muted); font-size: var(--type-meta); overflow-wrap: anywhere; }
 .trend-commands { display: flex; align-items: center; gap: 10px; }
 .trend-periods { padding: 3px; border-radius: 10px; }
-.trend-periods button { min-height: 36px; min-width: 62px; font-size: 13px; }
+.trend-periods button { min-height: 33px; min-width: 54px; font-size: var(--type-meta); }
 .trend-periods button[aria-pressed="true"] {
   color: var(--accent);
   background: var(--card);
@@ -92,7 +91,7 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
 .trend-periods button:hover { color: var(--accent); }
 .trend-close {
   position: relative;
-  width: 44px;
+  width: 40px;
   aspect-ratio: 1;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -116,36 +115,36 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   display: grid;
   grid-template-columns: minmax(160px, 0.82fr) minmax(0, 1.58fr);
   align-items: center;
-  gap: 18px;
-  padding: 0 27px 18px;
+  gap: 16px;
+  padding: 0 22px 16px;
 }
 .trend-latest { min-width: 0; padding: 2px 0 2px 1px; }
-.trend-latest-title { margin: 0 0 3px; color: var(--muted); font-size: 13px; font-weight: 540; }
+.trend-latest-title { margin: 0 0 3px; color: var(--muted); font-size: var(--type-meta); font-weight: 540; }
 .trend-latest strong {
   display: block;
-  font-size: clamp(29px, 4vw, 41px);
-  line-height: 1.18;
-  font-weight: 690;
-  letter-spacing: -.06em;
+  font-size: var(--type-reading);
+  line-height: 1.2;
+  font-weight: 680;
+  letter-spacing: -.04em;
   font-variant-numeric: tabular-nums;
 }
-.trend-latest time { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.trend-latest time { display: block; margin-top: 4px; color: var(--muted); font-size: var(--type-meta); font-variant-numeric: tabular-nums; }
 .trend-window {
   min-width: 0;
   max-width: 100%;
-  min-height: 32px;
-  margin-top: 8px;
+  min-height: 30px;
+  margin-top: 6px;
   padding: 3px 6px;
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--type-meta);
 }
 .trend-selection {
   min-width: 0;
-  min-height: 112px;
+  min-height: 95px;
   padding: 10px 14px 11px;
   background: color-mix(in srgb, var(--card) 95%, var(--accent));
   border: 1px solid color-mix(in srgb, var(--line) 86%, var(--accent));
@@ -158,37 +157,36 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   gap: 6px;
   padding-bottom: 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  font-size: 13px;
+  font-size: var(--type-table);
 }
 .trend-selection-head time { font-weight: 670; font-variant-numeric: tabular-nums; }
-.trend-selection-head span { color: var(--muted); font-size: 12px; text-align: end; }
+.trend-selection-head span { color: var(--muted); font-size: var(--type-meta); text-align: end; }
 .trend-selection dl {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 8px 0 0;
 }
-.trend-selection dt { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.trend-selection dt { color: var(--muted); font-size: var(--type-meta); line-height: 1.4; }
 .trend-selection dd {
   margin: 4px 0 0;
-  font-size: clamp(13px, 2vw, 20px);
-  line-height: 1.25;
-  font-weight: 670;
-  letter-spacing: -.035em;
+  font-size: var(--type-body);
+  line-height: 1.4;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .trend-selection dd[data-positive="true"] { color: var(--accent); }
 .trend-selection dd[data-missing="true"] { color: var(--muted); }
-.trend-figure { margin: 0 27px; }
+.trend-figure { margin: 0 22px; }
 .trend-legend {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 0 2px;
+  padding: 12px 0 2px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-meta);
 }
 .trend-legend span { display: inline-flex; align-items: center; gap: 7px; }
 .trend-key { display: inline-block; flex: none; }
@@ -218,9 +216,10 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
 .trend-plot {
   display: block;
   width: 100%;
-  height: 290px;
+  height: 278px;
   border-radius: 5px;
   color: var(--muted);
+  font: var(--type-small)/1.5 var(--font);
   cursor: crosshair;
   touch-action: pan-y;
 }
@@ -230,11 +229,11 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 16px;
-  margin: 1px 27px 0;
-  padding: 12px 0 16px;
+  margin: 1px 22px 0;
+  padding: 10px 0 14px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-meta);
 }
 .trend-event-keys { display: flex; flex-wrap: wrap; gap: 6px 13px; }
 .trend-event-keys > span { display: inline-flex; align-items: center; gap: 6px; }
@@ -242,7 +241,7 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
 .trend-empty {
   display: grid;
   min-height: 273px;
-  margin: 0 27px;
+  margin: 0 22px;
   place-content: center;
   justify-items: center;
   padding: 18px;
@@ -250,7 +249,7 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   text-align: center;
 }
 .trend-dialog [hidden] { display: none; }
-.trend-empty p { color: var(--muted); font-size: 13px; }
+.trend-empty p { color: var(--muted); font-size: var(--type-table); }
 .trend-retry {
   margin-top: 12px;
   min-height: 38px;
@@ -265,16 +264,12 @@ html:has(.trend-dialog[open]) { overflow: hidden; scrollbar-gutter: auto; }
   .trend-header { padding: 15px 14px; }
   .trend-title-block { gap: 8px; }
   .trend-icon { display: none; }
-  #trend-title { font-size: 18px; }
-  .trend-account { font-size: 12px; }
   .trend-commands { gap: 5px; }
   .trend-periods button { min-width: 44px; min-height: 44px; padding: 3px 6px; }
   .trend-close { width: 44px; }
   .trend-summary { grid-template-columns: 1fr; gap: 13px; padding: 0 14px 12px; }
   .trend-selection { min-height: 92px; padding: 8px 10px; }
-  .trend-selection dd { font-size: clamp(13px, 4vw, 17px); }
-  .trend-latest strong { font-size: 30px; }
   .trend-figure, .trend-footer, .trend-empty { margin-inline: 14px; }
   .trend-plot { height: 222px; }
-  .trend-footer { font-size: 11px; padding-bottom: 13px; }
+  .trend-footer { font-size: var(--type-small); padding-bottom: 13px; }
 }
