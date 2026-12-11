@@ -61,7 +61,7 @@ test("annual cache stores only valid aggregate rows under a hashed namespace", a
   assert.deepEqual(await cache.read(2024, namespace), []);
   assert.equal(disk.operations.length, 0);
   assert.equal(await cache.write(2024, namespace, [
-    day("2024-02-29", 80, { cacheUnknownCalls: 3, calls: 0, localSessions: true, session: "private-row", model: "private-model" }),
+    day("2024-02-29", 80, { cacheWrite: 5, cacheUnknownCalls: 3, checkedAt: 100, calls: 0, localSessions: true, session: "private-row", model: "private-model" }),
     day("2024-02-28", 9, { cacheRead: null, cacheUnknownCalls: null, localSessions: false, calls: "invalid count" }),
     day("2024-02-30"),
     day("2023-01-01"),
@@ -73,15 +73,15 @@ test("annual cache stores only valid aggregate rows under a hashed namespace", a
 
   const expected = [
     day("2024-02-28", 9, { cacheRead: null }),
-    day("2024-02-29", 80, { cacheUnknownCalls: 3 }),
+    day("2024-02-29", 80, { cacheWrite: 5, cacheUnknownCalls: 3, checkedAt: 100 }),
   ];
   assert.deepEqual(await cache.read(2024, namespace), expected);
   assert.deepEqual(await cache.read(2024, "different gateway or permissions"), []);
   assert.deepEqual(await cache.read(2023, namespace), []);
   const [[path, file]] = disk.files.entries();
-  assert.match(path, /annual-v1-2024-[0-9a-f]{64}\.json$/);
+  assert.match(path, /annual-v2-2024-[0-9a-f]{64}\.json$/);
   assert.doesNotMatch(path + file.text, /gateway-session-configuration|private-row|private-model/);
-  assert.deepEqual(JSON.parse(file.text), { version: 1, year: 2024, days: expected });
+  assert.deepEqual(JSON.parse(file.text), { version: 2, year: 2024, days: expected });
   assert.equal(file.mode, 0o600);
   assert.deepEqual(disk.operations[0], ["mkdir", cacheDir, { mode: 0o700 }]);
   assert.deepEqual(disk.operations[1].slice(2), ["wx", 0o600]);
@@ -95,13 +95,29 @@ test("overlapping partial batches merge by date and preserve prior rows", async 
   const second = createAnnualCache(cacheDir, disk);
   assert.equal(await first.write(2025, namespace, [day("2025-01-01")]), true);
   assert.deepEqual(await Promise.all([
-    first.write(2025, namespace, [day("2025-01-02"), day("2025-01-04", 2)]),
-    second.write(2025, namespace, [day("2025-01-03"), day("2025-01-04", 31)]),
+    first.write(2025, namespace, [day("2025-01-02"), day("2025-01-04", 31, { checkedAt: 100 })]),
+    second.write(2025, namespace, [day("2025-01-03"), day("2025-01-04", 2, { checkedAt: 90 })]),
   ]), [true, true]);
   assert.deepEqual(await first.read(2025, namespace), [
-    day("2025-01-01"), day("2025-01-02"), day("2025-01-03"), day("2025-01-04", 31),
+    day("2025-01-01"), day("2025-01-02"), day("2025-01-03"), day("2025-01-04", 31, { checkedAt: 100 }),
   ]);
   assert.equal(disk.files.size, 1);
+});
+
+test("v1 snapshot days survive a partial v2 refresh and stay eligible for revalidation", async () => {
+  const disk = memoryDisk();
+  const cache = createAnnualCache(cacheDir, disk);
+  const legacy = [day("2025-01-01", 0), day("2025-01-02", 0)];
+  assert.equal(await cache.write(2025, namespace, legacy), true);
+  const [[currentPath, file]] = disk.files.entries();
+  const legacyPath = currentPath.replace("annual-v2-", "annual-v1-");
+  disk.files.set(legacyPath, { ...file, text: JSON.stringify({ version: 1, year: 2025, days: legacy }) });
+  disk.files.delete(currentPath);
+
+  assert.deepEqual(await cache.read(2025, namespace), legacy);
+  const refreshed = day("2025-01-01", 22, { checkedAt: 100 });
+  assert.equal(await cache.write(2025, namespace, [refreshed]), true);
+  assert.deepEqual(await cache.read(2025, namespace), [refreshed, legacy[1]]);
 });
 
 test("ignores stale versions and corrupt, oversized, or non-regular cache files", async () => {
@@ -114,7 +130,7 @@ test("ignores stale versions and corrupt, oversized, or non-regular cache files"
   assert.deepEqual(await cache.read(2025, namespace), []);
   current.text = JSON.stringify({ version: 0, year: 2025, days: [day("2025-01-01")] });
   assert.deepEqual(await cache.read(2025, namespace), []);
-  current.text = JSON.stringify({ version: 1, year: 2025, days: [day("2025-01-02"), day("2025-02-29"), null] });
+  current.text = JSON.stringify({ version: 2, year: 2025, days: [day("2025-01-02"), day("2025-02-29"), null] });
   assert.deepEqual(await cache.read(2025, namespace), [day("2025-01-02")]);
 
   const reads = disk.operations.length;

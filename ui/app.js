@@ -722,7 +722,7 @@
     annual.view = globalThis.UsagePlusAnnualHeatmap.mountAnnualHeatmap(root, {
       initialYear: annual.year,
       onYearChange: pullAnnualHeatmap,
-      onRetry: pullAnnualHeatmap,
+      onRetry: (year) => pullAnnualHeatmap(year, true),
       locale: lang,
     });
     const observer = new IntersectionObserver((entries) => {

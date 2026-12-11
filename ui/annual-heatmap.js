@@ -2,37 +2,39 @@
 // stable when the browser and the gateway use different time zones.
 (() => {
   const DAY_MS = 86_400_000;
-  const { selectAnnualScale, tokenBandLabel } = globalThis.UsagePlusAnnualScale;
+  const { dailyTokens, selectAnnualScale, tokenBandLabel } = globalThis.UsagePlusAnnualScale;
   const TEXT = {
     zh: {
       title: "年度 Token 热力图", year: "年度", yearLabel: (year) => year + " 年",
-      coverage: (year, days) => year + " 年 · 已读到 " + days + " 天",
+      coverage: (year, days) => year + " 年 · " + days + " 天有用量",
       summary: "已记录合计", colorScale: "每日 Token",
+      includeCache: "计入缓存",
       scale: "Token 色阶", automatic: (tier) => "自动（" + tier + "）",
       standard: "常规", high: "高用量",
       zero: "汇总为 0", missing: "未读到数据", future: "未到日期",
       weekdays: ["周一", "", "周三", "", "周五", "", "周日"],
       grid: "每列一周，使用方向键查看每日 Token",
-      total: "总 Token", input: "输入", output: "输出", cache: "缓存读",
+      total: "总 Token", input: "输入", output: "输出", cache: "缓存读", cacheWrite: "缓存写",
       partialCache: "部分调用未报告缓存",
       loading: (year) => "正在读取 " + year + " 年用量…",
       error: (year) => year + " 年用量读取失败",
-      partial: "部分日期未读到数据", retry: "重试",
+      partial: "部分日期未能更新", retry: "重试",
     },
     en: {
       title: "Annual Token heatmap", year: "Year", yearLabel: String,
-      coverage: (year, days) => year + " · " + days + (days === "1" ? " recorded day" : " recorded days"),
+      coverage: (year, days) => year + " · " + days + (days === "1" ? " active day" : " active days"),
       summary: "Recorded total", colorScale: "Daily tokens",
+      includeCache: "Include cache",
       scale: "Token color scale", automatic: (tier) => "Auto (" + tier + ")",
       standard: "Standard", high: "High usage",
       zero: "Reported as 0", missing: "No reading", future: "Future date",
       weekdays: ["Mon", "", "Wed", "", "Fri", "", "Sun"],
       grid: "One week per column. Use the arrow keys to inspect days.",
-      total: "Total tokens", input: "Input", output: "Output", cache: "Cache read",
+      total: "Total tokens", input: "Input", output: "Output", cache: "Cache read", cacheWrite: "Cache write",
       partialCache: "Some calls did not report cache usage",
       loading: (year) => "Reading " + year + " usage…",
       error: (year) => "Couldn't read " + year + " usage",
-      partial: "Some daily readings are unavailable", retry: "Retry",
+      partial: "Some days could not be updated", retry: "Retry",
     },
   };
 
@@ -41,8 +43,9 @@
   const mondayIndex = (time) => (new Date(time).getUTCDay() + 6) % 7;
   const tokenKind = (tokens, thresholds) => "level-" + (1 + thresholds.filter((limit) => tokens >= limit).length);
 
-  function buildAnnualCalendar(payload, thresholds = selectAnnualScale(payload.days).thresholds) {
+  function buildAnnualCalendar(payload, thresholds, includeCache = false) {
     const { year, today } = payload;
+    const bands = thresholds ?? selectAnnualScale(payload.days, "auto", includeCache).thresholds;
     const start = calendarStart(year);
     const dayCount = Math.round((calendarStart(year + 1) - start) / DAY_MS);
     const firstWeekday = mondayIndex(start);
@@ -51,6 +54,7 @@
     const days = [];
     let total = 0;
     let recorded = 0;
+    let active = 0;
     let latestReading = -1;
     let latestActivity = -1;
     let currentDay = -1;
@@ -62,29 +66,33 @@
       const week = Math.floor((index + firstWeekday) / 7);
       const weekday = mondayIndex(time);
       const reading = id <= today ? readings.get(id) : undefined;
-      const known = validCount(reading?.input) && validCount(reading?.output);
-      const tokens = known ? reading.input + reading.output : null;
+      const tokens = dailyTokens(reading, includeCache);
+      const known = tokens !== null;
       const kind = id > today ? "future" : !known ? "missing" : tokens === 0 ? "zero"
-        : tokenKind(tokens, thresholds);
+        : tokenKind(tokens, bands);
       if (id === today) currentDay = index;
       if (known) {
         latestReading = index;
         recorded++;
         total += tokens;
       }
-      if (tokens > 0) latestActivity = index;
+      if (tokens > 0) {
+        active++;
+        latestActivity = index;
+      }
       if (date.getUTCDate() === 1) months.push({ date, week });
       days.push({
         date, week, weekday, tokens, kind,
         input: known ? reading.input : null,
         output: known ? reading.output : null,
         cache: validCount(reading?.cacheRead) ? reading.cacheRead : null,
+        cacheWrite: validCount(reading?.cacheWrite) ? reading.cacheWrite : null,
         partialCache: validCount(reading?.cacheUnknownCalls) && reading.cacheUnknownCalls > 0,
       });
     }
 
     return {
-      year, days, months, total, recorded,
+      year, days, months, total, recorded, active,
       weeks: Math.ceil((dayCount + firstWeekday) / 7),
       initialIndex: currentDay >= 0 ? currentDay
         : latestActivity >= 0 ? latestActivity : latestReading >= 0 ? latestReading : dayCount - 1,
@@ -127,8 +135,6 @@
     let tipMode = "";
     let layoutPending = false;
     let hadOverflow = false;
-    let scaleMode = "auto";
-
     root.classList.add("annual-heatmap");
     const header = make("div", "header");
     const heading = make("h2", "title", t.title);
@@ -152,8 +158,12 @@
     const summary = make("p", "summary");
     const sum = make("strong", "sum", "—");
     summary.append(make("span", "", t.summary), sum, make("span", "", "Token"));
+    const cacheInput = make("input", "");
+    cacheInput.type = "checkbox";
+    const cacheLabel = make("label", "include-cache");
+    cacheLabel.append(cacheInput, make("span", "", t.includeCache));
     const controls = make("div", "controls");
-    controls.append(summary, year, scale);
+    controls.append(summary, year, cacheLabel, scale);
     header.append(headingBlock, controls);
 
     const plot = make("div", "plot");
@@ -211,10 +221,10 @@
     placeScaleControl();
 
     function syncScale(readings) {
-      const auto = selectAnnualScale(readings);
+      const auto = selectAnnualScale(readings, "auto", cacheInput.checked);
       const label = t.automatic(t[auto.tier]);
       if (automatic.textContent !== label) automatic.textContent = label;
-      const { thresholds } = scaleMode === "auto" ? auto : selectAnnualScale(readings, scaleMode);
+      const { thresholds } = scale.value === "auto" ? auto : selectAnnualScale(readings, scale.value, cacheInput.checked);
       bands.forEach((band, index) => {
         const next = tokenBandLabel(thresholds, index, localeTag);
         if (band.textContent !== next) band.textContent = next;
@@ -280,8 +290,8 @@
 
     function paintCalendar(payload) {
       const previous = calendar;
-      calendar = buildAnnualCalendar(payload, syncScale(payload.days));
-      coverage.textContent = t.coverage(calendar.year, exact.format(calendar.recorded));
+      calendar = buildAnnualCalendar(payload, syncScale(payload.days), cacheInput.checked);
+      coverage.textContent = t.coverage(calendar.year, exact.format(calendar.active));
       sum.textContent = calendar.recorded ? compact(calendar.total) : "—";
       sum.title = calendar.recorded ? exact.format(calendar.total) : "";
       if (previous?.year !== calendar.year) {
@@ -364,7 +374,9 @@
         value.title = exact.format(day.tokens);
         total.append(value, make("span", "", "Token"));
         const metrics = make("dl", "tip-metrics");
-        for (const key of ["input", "output", "cache"]) {
+        const keys = ["input", "output", "cache"];
+        if (day.cacheWrite > 0) keys.push("cacheWrite");
+        for (const key of keys) {
           const pair = make("div", "");
           const amount = make("dd", "", compact(day[key]));
           if (day[key] === null) amount.setAttribute("aria-label", t.missing);
@@ -459,20 +471,15 @@
     });
     doc.addEventListener("pointerdown", (event) => {
       const target = event.target;
-      if (!tip.hidden && !grid.contains(target) && !scale.contains(target) && !year.contains(target)) dismissTip();
+      if (!tip.hidden && !grid.contains(target) && !scale.contains(target) && !controls.contains(target)) dismissTip();
     });
     year.addEventListener("change", () => onYearChange?.(Number(year.value)));
-    scale.addEventListener("change", () => {
-      scaleMode = scale.value;
-      const thresholds = syncScale(rendered?.days || []);
-      calendar?.days.forEach((day, index) => {
-        if (!(day.tokens > 0)) return;
-        const kind = tokenKind(day.tokens, thresholds);
-        if (day.kind === kind) return;
-        day.kind = kind;
-        buttons[index].dataset.kind = kind;
-      });
-    });
+    function repaintOptions() {
+      if (rendered) paintCalendar(rendered);
+      else syncScale([]);
+    }
+    scale.addEventListener("change", repaintOptions);
+    cacheInput.addEventListener("change", repaintOptions);
     retry.addEventListener("click", () => onRetry?.(requestYear));
 
     if (win.ResizeObserver) new win.ResizeObserver(reconcileLayout).observe(scroller);

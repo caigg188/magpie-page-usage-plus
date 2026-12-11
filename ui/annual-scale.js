@@ -1,9 +1,19 @@
-// Color bands are based only on reported days with positive input + output.
+// Color bands use the same Token total as each cell and its details.
 (() => {
   const STANDARD = [100_000, 500_000, 1_000_000];
   const units = [[1_000_000_000, "B"], [1_000_000, "M"], [1_000, "K"]];
   const numbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   const count = (value) => Number.isSafeInteger(value) && value >= 0;
+
+  function dailyTokens(reading, includeCache = false) {
+    const { input, output, cacheRead, cacheWrite } = reading || {};
+    if (!count(input) || !count(output)) return null;
+    let tokens = input + output;
+    if (includeCache) {
+      tokens += (count(cacheRead) ? cacheRead : 0) + (count(cacheWrite) ? cacheWrite : 0);
+    }
+    return count(tokens) ? tokens : null;
+  }
 
   function tokenScaleValue(value) {
     const unit = units.find(([size]) => value >= size);
@@ -16,11 +26,9 @@
     return Math.floor(value / step) * step;
   }
 
-  function selectAnnualScale(readings = [], mode = "auto") {
-    const positive = readings
-      .filter(({ input, output }) => count(input) && count(output) && input + output > 0)
-      .map(({ input, output }) => input + output)
-      .sort((a, b) => a - b);
+  function selectAnnualScale(readings = [], mode = "auto", includeCache = false) {
+    const positive = readings.map((reading) => dailyTokens(reading, includeCache))
+      .filter((tokens) => tokens > 0).sort((a, b) => a - b);
     const saturated = positive.filter((value) => value >= STANDARD.at(-1)).length;
     const high = mode === "high" || (mode === "auto" && saturated > 0 && saturated * 4 >= positive.length);
     if (!high) return { tier: "standard", thresholds: STANDARD };
@@ -49,5 +57,5 @@
     return tokenScaleValue(lower) + "–" + tokenScaleValue(upper);
   }
 
-  globalThis.UsagePlusAnnualScale = { selectAnnualScale, tokenBandLabel, tokenScaleValue };
+  globalThis.UsagePlusAnnualScale = { dailyTokens, selectAnnualScale, tokenBandLabel, tokenScaleValue };
 })();

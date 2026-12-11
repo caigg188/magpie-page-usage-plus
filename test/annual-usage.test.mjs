@@ -63,7 +63,7 @@ test("年度路由独立读取宿主当前年的已过去日期，跨闰日并�
     const summary = dailySummary(period);
     for (const point of summary.series) {
       if (point.time.startsWith("2024-02-29")) {
-        Object.assign(point, { input: 30, output: 12, cache_read: undefined, cache_unknown_calls: 3 });
+        Object.assign(point, { input: 30, output: 12, cache_read: undefined, cache_write: 7, cache_unknown_calls: 3 });
       } else if (point.time.startsWith("2024-03-01")) {
         point.cache_unknown_calls = "9";
       }
@@ -91,7 +91,7 @@ test("年度路由独立读取宿主当前年的已过去日期，跨闰日并�
   assert.deepEqual({ year: data.year, today: data.today, complete: data.complete }, { year: 2024, today: "2024-03-01", complete: true });
   assert.equal(data.days.length, 61);
   assert.deepEqual(data.days[0], { date: "2024-01-01", input: 0, output: 0, cacheRead: 0 });
-  assert.deepEqual(data.days.at(-2), { date: "2024-02-29", input: 30, output: 12, cacheRead: null, cacheUnknownCalls: 3 });
+  assert.deepEqual(data.days.at(-2), { date: "2024-02-29", input: 30, output: 12, cacheRead: null, cacheWrite: 7, cacheUnknownCalls: 3 });
   assert.deepEqual(data.days.at(-1), { date: "2024-03-01", input: 0, output: 0, cacheRead: 0 });
   assert.doesNotMatch(JSON.stringify(data), /fixture note/);
 });
@@ -192,6 +192,56 @@ test("年度请求同年合并，并发跨年查询最多两路", async (t) => {
   assert.equal(c.complete, true);
   assert.equal(requests.length, 14);
   assert.equal(peak, 2);
+});
+
+test("历史零值过期后重新读取，暂时失败时保留可用快照", async (t) => {
+  const saved = new Map();
+  const annualCache = {
+    read: async () => [...saved.values()],
+    write: async (year, namespace, days) => {
+      for (const day of days) saved.set(day.date, day);
+    },
+  };
+  const periods = [];
+  let imported = false;
+  let unavailable = false;
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const period = gatewayPeriod(input);
+    periods.push(period);
+    if (unavailable && period.startsWith("2024-01-01")) return Response.json(null, { status: 503 });
+    const data = dailySummary(period);
+    const first = data.series.find(({ time }) => time.startsWith("2024-01-01"));
+    if (first && imported) first.cache_write = 700;
+    return Response.json(data);
+  });
+  const now = new Date(2024, 0, 5, 10);
+  const base = await serve(t, now, { annualCache });
+  const headers = await annualHeaders(base);
+  const read = async () => (await nativeFetch(base + "/api/usage/annual?year=2024", { headers })).json();
+
+  const original = await read();
+  assert.equal(original.days[0].input, 0);
+  assert.equal(saved.get("2024-01-01").checkedAt, now.getTime());
+  assert.ok(original.days.every((day) => !Object.hasOwn(day, "checkedAt")));
+  assert.deepEqual(periods.splice(0), ["2024-01-01..2024-01-05"]);
+
+  imported = true;
+  t.mock.timers.setTime(now.getTime() + DAY_MS - 1);
+  assert.equal((await read()).days[0].cacheWrite, undefined);
+  assert.deepEqual(periods.splice(0), ["2024-01-04..2024-01-06"]);
+
+  unavailable = true;
+  t.mock.timers.setTime(now.getTime() + DAY_MS);
+  const partial = await read();
+  assert.equal(partial.complete, false);
+  assert.deepEqual(partial.days[0], original.days[0]);
+  assert.deepEqual(periods.splice(0), ["2024-01-01..2024-01-03", "2024-01-05..2024-01-06"]);
+
+  unavailable = false;
+  const recovered = await read();
+  assert.equal(recovered.complete, true);
+  assert.equal(recovered.days[0].cacheWrite, 700);
+  assert.equal(saved.get("2024-01-01").checkedAt, now.getTime() + DAY_MS);
 });
 
 test("年度接口要求页面令牌；本机会话走原生去重汇总，重开只查询最近两天", async (t) => {

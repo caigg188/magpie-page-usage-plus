@@ -52,7 +52,9 @@
 .annual-heatmap__controls {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .annual-heatmap__summary {
@@ -85,7 +87,17 @@
 
 .annual-heatmap__year, .annual-heatmap__scale, .annual-heatmap__retry { cursor: pointer; }
 .annual-heatmap__scale { max-width: 100%; }
-.annual-heatmap__year:focus-visible, .annual-heatmap__scale:focus-visible {
+.annual-heatmap__include-cache {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 31px;
+  font-size: var(--type-meta);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.annual-heatmap__include-cache input { margin: 0; accent-color: var(--accent); cursor: inherit; }
+.annual-heatmap__year:focus-visible, .annual-heatmap__scale:focus-visible, .annual-heatmap__include-cache input:focus-visible {
   outline: 2px solid var(--annual-focus);
   outline-offset: 2px;
 }
@@ -250,13 +262,18 @@
   .annual-heatmap { --annual-rail: 25px; --annual-rail-gap: 5px; --annual-day: 16px; }
   .annual-heatmap__header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 11px 10px 9px; }
   .annual-heatmap__controls { display: contents; }
-  .annual-heatmap__summary { grid-row: 2; grid-column: 1 / -1; }
+  .annual-heatmap__summary { grid-row: 2; grid-column: 1; flex-wrap: wrap; row-gap: 0; }
   .annual-heatmap__year { grid-row: 1; grid-column: 2; align-self: start; }
+  .annual-heatmap__include-cache { grid-row: 2; grid-column: 2; justify-self: end; }
   .annual-heatmap__plot { margin-inline: 10px; }
   .annual-heatmap__rail { text-align: start; }
   .annual-heatmap__footer { padding-inline: 10px; }
   .annual-heatmap__footer .annual-heatmap__scale { margin-inline-start: auto; }
   .annual-heatmap__status { padding-inline: 10px; }
+}
+
+@media (pointer: coarse) {
+  .annual-heatmap__include-cache { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
