@@ -15,6 +15,13 @@
       trendRequests: "请求",
       trendTokensUnknown: "这段时间未报告 Token 用量",
       usageDetails: "用量明细",
+      usageShare: "用量占比",
+      unassigned: "未归类",
+      channelShare: "渠道分布",
+      modelShare: "模型分布",
+      distribution: "生图分布",
+      requests: "次请求",
+      shareUnavailable: "缺少完整的模型用量",
       toolUsage: "工具用量",
       totalCost: "总费用",
       costSource: "Magpie 计价",
@@ -105,6 +112,13 @@
       trendTokensUnknown: "No token usage reported for this period",
       usageDetails: "Usage details",
       toolUsage: "Tool usage",
+      usageShare: "Usage share",
+      unassigned: "Unattributed",
+      channelShare: "Channels",
+      modelShare: "Models",
+      distribution: "Image usage by",
+      requests: "requests",
+      shareUnavailable: "Incomplete model usage",
       totalCost: "Total cost",
       costSource: "Magpie pricing",
       elapsed: "Total duration",
@@ -435,10 +449,78 @@
     };
   }
 
+  function sharePercent(value, total) {
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(value) || value < 0 || value > total) return "—";
+    const percent = value * 100 / total;
+    if (value > 0 && percent < .05) return "<0.1%";
+    if (value < total && percent >= 99.95) return ">99.9%";
+    return percent.toFixed(1) + "%";
+  }
+
+  const tokensOf = (row) => (row?.input || 0) + (row?.output || 0);
+
+  // 明细保留供应商。环图按模型名合并，分母与页首一致，缺少归属的量单列。
+  function modelShares(data, metric, lang) {
+    const totals = data?.totals;
+    const total = metric === "calls" ? totals?.calls : tokensOf(totals);
+    const byName = new Map();
+    let tokens = tokensOf(totals);
+    let calls = totals?.calls || 0;
+    for (const row of data?.models || []) {
+      const item = byName.get(row.name) || { name: row.name, index: byName.size, tokens: 0, calls: 0 };
+      item.tokens += tokensOf(row);
+      item.calls += row.calls || 0;
+      byName.set(row.name, item);
+      tokens -= tokensOf(row);
+      calls -= row.calls || 0;
+    }
+    const rows = [...byName.values()];
+    const missing = metric === "calls" ? calls : tokens;
+    if (missing < 0) return { total, rows: [] };
+    if (missing > 0) rows.push({ name: text(lang).unassigned, index: rows.length, tokens: Math.max(0, tokens), calls: Math.max(0, calls) });
+    return {
+      total,
+      rows: rows.filter((r) => r[metric] > 0).sort((a, b) => b[metric] - a[metric]),
+    };
+  }
+
+  // 同名渠道也可能是不同的供应商，分组用 ID，名称只用于显示。
+  function imageGroups(image, dimension, lang) {
+    const channels = dimension === "channel";
+    const byKey = new Map();
+    for (const row of image?.models || []) {
+      if (!(row.calls > 0)) continue;
+      const provider = row.providerName || row.provider || text(lang).unassigned;
+      const key = channels ? row.provider || provider : row.model;
+      const group = byKey.get(key) || { name: channels ? provider : row.model, calls: 0, items: [] };
+      group.calls += row.calls;
+      group.items.push({ name: channels ? row.model : provider, calls: row.calls });
+      byKey.set(key, group);
+    }
+    const descending = (a, b) => b.calls - a.calls;
+    const groups = [...byKey.values()].sort(descending);
+    for (const group of groups) group.items.sort(descending);
+    return groups;
+  }
+
   // 表格：{columns:[{label,num}], rows:[{group}|{cells:[{text,num,mono,muted,bad,sub}]}], empty}
-  function table(data, tab, lang, open) {
+  function table(data, tab, lang, open, metric = "tokens") {
     const t = text(lang);
     const cost = (value, provider) => money(value, data?.billing, provider);
+    const usageColumns = [
+      { label: t.calls, num: true, share: metric === "calls" },
+      { label: t.tokens, num: true, share: metric === "tokens" },
+    ];
+    const usageCells = (row, muted = false) => {
+      const values = [row.calls, tokensOf(row)];
+      const total = metric === "calls" ? data?.totals?.calls : tokensOf(data?.totals);
+      return usageColumns.map(({ share }, i) => ({
+        text: count(values[i]), num: true, muted, share, sub: share ? sharePercent(values[i], total) : "",
+      }));
+    };
+    const toolCalls = (row, total, muted = false) => ({
+      text: count(row.calls), num: true, primary: !muted, muted, share: true, sub: sharePercent(row.calls, total),
+    });
     const successColumn = { label: t.successRate, num: true };
     const successRate = (row, muted = false) => {
       const { calls, failed, succeeded } = outcomes(row);
@@ -454,12 +536,11 @@
     if (tab === "models") {
       const rows = Array.isArray(data?.models) ? data.models : [];
       return {
-        columns: [{ label: t.models }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, successColumn],
+        columns: [{ label: t.models }, ...usageColumns, { label: t.cost, num: true }, successColumn],
         rows: rows.map((r) => ({
           cells: [
             { text: r.name, mono: true, sub: r.providerName },
-            { text: count(r.calls), num: true },
-            { text: count((r.input || 0) + (r.output || 0)), num: true },
+            ...usageCells(r),
             { text: cost(r.cost, r.provider), num: true, primary: true },
             successRate(r),
           ],
@@ -471,12 +552,11 @@
     if (tab === "providers") {
       const rows = Array.isArray(data?.providers) ? data.providers : [];
       return {
-        columns: [{ label: t.providers }, { label: t.calls, num: true }, { label: t.tokens, num: true }, { label: t.cost, num: true }, { label: t.keys, num: true }, successColumn],
+        columns: [{ label: t.providers }, ...usageColumns, { label: t.cost, num: true }, { label: t.keys, num: true }, successColumn],
         rows: rows.map((r) => ({
           cells: [
             { text: r.name, sub: r.id },
-            { text: count(r.calls), num: true },
-            { text: count((r.input || 0) + (r.output || 0)), num: true },
+            ...usageCells(r),
             { text: cost(r.cost, r.id), num: true, primary: true },
             { text: r.keys ? String(r.keys) : "—", num: true },
             successRate(r),
@@ -506,8 +586,7 @@
                 mono: n.kind === "key",
                 sub: n.kind === "key" ? t.apiKey : n.kind === "account" ? t.account : "",
               },
-              { text: count(n.calls), num: true },
-              { text: count((n.input || 0) + (n.output || 0)), num: true },
+              ...usageCells(n),
               { text: cost(n.cost, p.id), num: true, primary: true },
               successRate(n),
             ],
@@ -518,8 +597,7 @@
               depth: 1,
               cells: [
                 { text: m.name, mono: true, muted: true },
-                { text: count(m.calls), num: true, muted: true },
-                { text: count((m.input || 0) + (m.output || 0)), num: true, muted: true },
+                ...usageCells(m, true),
                 { text: cost(m.cost, p.id), num: true, muted: true, primary: true },
                 successRate(m, true),
               ],
@@ -530,8 +608,7 @@
       return {
         columns: [
           { label: t.account },
-          { label: t.calls, num: true },
-          { label: t.tokens, num: true },
+          ...usageColumns,
           { label: t.cost, num: true },
           successColumn,
         ],
@@ -545,16 +622,14 @@
       return {
         columns: [
           { label: t.agents },
-          { label: t.calls, num: true },
-          { label: t.tokens, num: true },
+          ...usageColumns,
           { label: t.cost, num: true },
           successColumn,
         ],
         rows: list.map((a) => ({
           cells: [
             { text: a.name, sub: a.id !== a.name ? a.id : "" },
-            { text: count(a.calls), num: true },
-            { text: count((a.input || 0) + (a.output || 0)), num: true },
+            ...usageCells(a),
             { text: cost(a.cost), num: true, primary: true },
             successRate(a),
           ],
@@ -571,12 +646,12 @@
       // 模型自带的搜索（provider 自己的 web search，没有 key）先列一组，
       // 免得被当成「渠道」——它不消耗任何搜索 API 的额度。
       if (native.total) {
-        rows.push({ group: `${t.nativeSearch} · ${count(native.total)} ${t.times} · ${t.noChannel}` });
+        rows.push({ group: `${t.nativeSearch} · ${count(native.total)} ${t.times} · ${t.noChannel}`, groupShare: sharePercent(native.total, data.search.total) });
         for (const m of nativeModels) {
           rows.push({
             cells: [
               { text: m.name, mono: true, sub: m.providerName },
-              { text: count(m.calls), num: true, primary: true },
+              toolCalls(m, data.search.total),
               { text: count(m.failed), num: true, bad: m.failed > 0 },
               { text: m.avgMs ? ms(m.avgMs) : "—", num: true },
               { text: m.last ? when(m.last) : "—", num: true },
@@ -586,13 +661,13 @@
       }
       for (const ch of channels) {
         const unused = !ch.calls;
-        rows.push({ group: `${ch.name} · ${count(ch.calls)} ${t.times}${unused ? " · " + t.unused : ""}`, muted: unused });
+        rows.push({ group: `${ch.name} · ${count(ch.calls)} ${t.times}${unused ? " · " + t.unused : ""}`, muted: unused, groupShare: sharePercent(ch.calls, data.search.total) });
         for (const k of ch.keys) {
           rows.push({
             muted: k.configured,
             cells: [
               { text: k.key, mono: true, muted: k.configured },
-              { text: count(k.calls), num: true, muted: k.configured, primary: !k.configured },
+              toolCalls(k, data.search.total, k.configured),
               { text: count(k.failed), num: true, bad: k.failed > 0 },
               { text: k.calls ? ms(k.avgMs) : "—", num: true, muted: k.configured },
               { text: k.last ? when(k.last) : "—", num: true, muted: k.configured },
@@ -601,7 +676,7 @@
         }
       }
       return {
-        columns: [{ label: t.keyOrModel }, { label: t.calls, num: true }, { label: t.failed, num: true }, { label: t.avgMs, num: true }, { label: t.last, num: true }],
+        columns: [{ label: t.keyOrModel }, { label: t.calls, num: true, share: true }, { label: t.failed, num: true }, { label: t.avgMs, num: true }, { label: t.last, num: true }],
         rows,
         empty: t.emptySearch,
       };
@@ -614,7 +689,7 @@
         columns: [
           { label: t.models },
           { label: t.channel },
-          { label: t.calls, num: true },
+          { label: t.calls, num: true, share: true },
           { label: t.failed, num: true },
           { label: t.avgMs, num: true },
         ],
@@ -622,7 +697,7 @@
           cells: [
             { text: r.model, mono: true },
             { text: r.providerName || r.provider || "—", muted: !r.providerName },
-            { text: count(r.calls), num: true, primary: true },
+            toolCalls(r, img.total),
             { text: count(r.failed), num: true, bad: r.failed > 0 },
             { text: ms(r.avgMs), num: true },
           ],
@@ -670,20 +745,21 @@
     };
   }
 
-  // 生图的迷你柱（与搜索同一套画法）
   function imageBars(data) {
-    const pts = Array.isArray(data?.image?.series) ? data.image.series : [];
-    const max = Math.max(1, ...pts.map((p) => Number(p.calls) || 0));
-    const every = pts.length <= 12 ? 1 : Math.ceil(pts.length / 8);
-    return {
-      bucket: data?.period === "today" ? "hour" : "day",
-      bars: pts.map((p) => ({
-        h: (Number(p.calls) || 0) / max,
-        calls: Number(p.calls) || 0,
-        title: `${p.label} · ${count(Number(p.calls) || 0)}`,
-      })),
-      labels: pts.map((p, i) => (i % every === 0 ? String(p.label ?? "") : "")),
-    };
+    const pts = data?.image?.series || [];
+    const hourly = data?.period === "today";
+    const max = Math.max(0, ...pts.map((p) => p.calls));
+    const step = Math.max(1, 10 ** Math.floor(Math.log10(max || 1)) / 2);
+    const ceiling = Math.max(2, Math.ceil(max / (2 * step)) * 2 * step);
+    const intervals = hourly ? 5 : 3;
+    const labels = new Set(Array.from({ length: intervals + 1 }, (_, i) => Math.round(i * (pts.length - 1) / intervals)));
+    const peak = max ? pts.findIndex((p) => p.calls === max) : -1;
+    const bars = pts.map(({ label, calls }, i) => ({
+      calls, h: calls / ceiling, peak: i === peak,
+      time: hourly ? label + ":00" : label,
+      tick: labels.has(i) ? label : "",
+    }));
+    return { bars, ticks: [0, ceiling / 2, ceiling], hourly };
   }
 
   // Tavily 每把 key 的额度
@@ -709,6 +785,6 @@
 
   globalThis.UsagePlusView = {
     PERIODS, TABS, text, count, money, ms, pct, when, sinceText,
-    tiles, kinds, bars, table, searchBars, imageBars, quotas,
+    tiles, kinds, bars, table, searchBars, imageBars, quotas, sharePercent, modelShares, imageGroups,
   };
 })();

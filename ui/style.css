@@ -217,7 +217,7 @@ main.wrap { padding-block-end: 30px; }
   font-weight: 650;
 }
 
-.chart, .tools-usage, .breakdown, .quota-panel, .balance-unavailable {
+.chart, .usage-share, .tools-usage, .breakdown, .quota-panel, .balance-unavailable {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -308,7 +308,7 @@ main.wrap { padding-block-end: 30px; }
   gap: 14px;
 }
 
-.activity { display: grid; min-width: 0; gap: 12px; }
+.activity { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 12px; }
 .chart { position: relative; min-width: 0; padding: 16px 17px 12px; }
 
 .chart-head {
@@ -483,7 +483,7 @@ main.wrap { padding-block-end: 30px; }
 
 .tabs button { flex: none; min-height: 34px; padding: 6px 9px; border: 0; border-radius: 7px; font-size: var(--type-table); }
 .tabs [aria-selected="true"] { color: var(--accent); background: var(--accent-soft); font-weight: 670; }
-.panel { min-height: 80px; overflow-x: auto; }
+.panel { min-height: 80px; }
 
 /* 名称可折行，数值靠右且保持单行。窄窗口可横向滚动表格。 */
 table { width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -561,7 +561,7 @@ tbody tr:not(.group):hover td { background: color-mix(in srgb, var(--card) 96%, 
 .balance-note { overflow-wrap: anywhere; }
 .warn { margin-top: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--red); background: var(--card); }
 
-/* 搜索与生图页使用同一套细节卡。 */
+/* 搜索额度与趋势。 */
 .extras {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -743,7 +743,6 @@ tr.depth1 td { opacity: .82; }
   .pages button { min-height: 42px; }
   .header-actions { grid-column: 2; grid-row: 1; }
   .usage-grid { grid-template-columns: minmax(0, 1fr); }
-  .activity { grid-template-columns: minmax(0, 1.65fr) minmax(175px, 1fr); }
   .extras { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -756,7 +755,6 @@ tr.depth1 td { opacity: .82; }
 }
 
 @media (max-width: 600px) {
-  .activity { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
   .tile { padding-inline: 10px; }
   .tile .speed-summary { gap: 3px; font-size: var(--type-small); }

@@ -10,6 +10,7 @@
     period: V.PERIODS.includes(params.get("period")) ? params.get("period") : "today",
     tab: V.TABS.includes(params.get("tab")) ? params.get("tab") : "models",
     trendMetric: "calls",
+    shareMetric: "tokens",
     data: null,
     open: new Set(), // 账号页里展开了哪些账号/key
   };
@@ -27,6 +28,7 @@
   const ANNUAL_PRELOAD_PX = 120;
   const REFRESH_MS = 60_000;
   const lang = params.get("lang") || "zh";
+  const charts = globalThis.UsagePlusCharts.mount(lang);
   const balanceTrend = globalThis.UsagePlusBalanceTrend.mount($("balanceTrend"), {
     lang,
     load: (id, signal) => fetchJSON(
@@ -426,52 +428,22 @@
     return box;
   }
 
-  // 生图页的附加块：成功率 + 趋势
-  function imageExtras() {
-    const t = V.text(lang);
-    const img = state.data?.image || {};
-    const total = Number(img.total) || 0;
-    const failed = Number(img.failed) || 0;
-    const ok = Math.max(0, total - failed);
-    const box = el("div", "extras");
-
-    const card = el("section", "card");
-    card.append(el("h3", "", t.successRate));
-    const row = el("div", "quota-row" + (failed > total / 2 ? " bad" : ""));
-    row.append(
-      el("span", "k", `${V.count(ok)} ${t.ok} · ${V.count(failed)} ${t.failed}`),
-      el("span", "v", total ? V.pct(ok, total) : "—"),
-    );
-    const bar = el("span", "bar");
-    const fill = el("i");
-    fill.style.width = total ? Math.max(1, Math.round((ok / total) * 100)) + "%" : "0%";
-    bar.append(fill);
-    row.append(bar);
-    card.append(row);
-    box.append(card);
-
-    const { bars, labels, bucket } = V.imageBars(state.data);
-    if (bars.length) {
-      const trend = el("section", "card");
-      trend.append(el("h3", "", `${t.imageTrend} · ${bucket === "hour" ? t.byHour : t.byDay}`));
-      const strip = el("div", "bars mini");
-      strip.append(
-        ...bars.map((b) => {
-          const i = el("i");
-          i.style.height = Math.max(2, Math.round(b.h * 100)) + "%";
-          i.title = b.title;
-          return i;
-        }),
-      );
-      const axis = el("div", "axis mini");
-      axis.append(...labels.map((l) => el("span", "", l)));
-      trend.append(strip, axis);
-      box.append(trend);
-    }
-    return box;
+  function paintShares() {
+    $("shareMetrics").querySelectorAll("button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.metric === state.shareMetric)));
+    charts.share(state.data, state.shareMetric);
   }
 
+  $("shareMetrics").addEventListener("click", (e) => {
+    const metric = e.target.closest("button")?.dataset.metric;
+    if (!metric || metric === state.shareMetric) return;
+    state.shareMetric = metric;
+    paintShares();
+    if (!detailTabs.has(state.tab)) paintTable();
+  });
+
   function paintTable() {
+    charts.dismiss();
     const panel = $("panel");
     const section = detailTabs.has(state.tab) ? state.tab : "overview";
     const current = slot(state.period, section);
@@ -479,9 +451,10 @@
       panel.replaceChildren(el("p", "empty", V.text(lang).loading));
       return;
     }
-    const spec = V.table(state.data, state.tab, lang, state.open);
-    const extras =
-      state.tab === "search" ? searchExtras() : state.tab === "image" ? imageExtras() : null;
+    const spec = V.table(state.data, state.tab, lang, state.open, state.shareMetric);
+    let extras;
+    if (state.tab === "search") extras = searchExtras();
+    if (state.tab === "image" && spec.rows.length) extras = charts.images(state.data);
     if (!spec.rows.length) {
       panel.replaceChildren(...(extras ? [extras] : []), el("p", "empty", spec.empty));
       return;
@@ -489,13 +462,17 @@
     const table = el("table");
     const thead = el("thead");
     const hr = el("tr");
-    for (const c of spec.columns) hr.append(el("th", c.num ? "num" : "", c.label));
+    for (const c of spec.columns) {
+      const th = el("th", c.num ? "num" : "", c.label);
+      if (c.share) th.classList.add("with-share");
+      hr.append(th);
+    }
     thead.append(hr);
     const tbody = el("tbody");
     for (const row of spec.rows) {
       if (row.group) {
         const tr = el("tr", "group" + (row.muted ? " muted" : ""));
-        const td = el("td", "", row.group);
+        const td = el("td", "", row.groupShare ? `${row.group} · ${row.groupShare}` : row.group);
         td.colSpan = spec.columns.length;
         tr.append(td);
         tbody.append(tr);
@@ -516,6 +493,7 @@
         if (cell.primary) td.classList.add("primary");
         if (cell.muted) td.classList.add("muted");
         if (cell.bad) td.classList.add("bad");
+        if (cell.share) td.classList.add("with-share");
         if (cell.successRate) td.classList.add("success-rate");
         const main = el("span", cell.mono ? "mono" : "", cell.text);
         td.append(main);
@@ -525,7 +503,9 @@
       tbody.append(tr);
     }
     table.append(thead, tbody);
-    panel.replaceChildren(...(extras ? [extras] : []), table);
+    const scroll = el("div", "detail-scroll");
+    scroll.append(table);
+    panel.replaceChildren(...(extras ? [extras] : []), scroll);
   }
 
   function paintFoot() {
@@ -596,15 +576,18 @@
     const newPeriod = lastUsagePaint.period !== period;
     const newTab = lastUsagePaint.tab !== tab;
     if (newPeriod || newTab) paintUsageSelection();
-    const newOverview = newPeriod || lastUsagePaint.overview !== overview.data;
+    const newOverview = newPeriod || lastUsagePaint.overview !== overview.data || lastUsagePaint.overviewError !== overview.error;
     if (newOverview || lastUsagePaint.timing !== timing || lastUsagePaint.comparison !== comparison) paintTiles();
-    if (newOverview) paintChart();
+    if (newOverview) {
+      paintChart();
+      paintShares();
+    }
     paintKinds();
     if (newPeriod || newTab || lastUsagePaint.table !== table.data || lastUsagePaint.quota !== quota ||
         lastUsagePaint.tableError !== Boolean(table.error && !table.data)) paintTable();
     paintFoot();
     lastUsagePaint = {
-      period, tab, overview: overview.data, timing, comparison, table: table.data, quota,
+      period, tab, overview: overview.data, overviewError: overview.error, timing, comparison, table: table.data, quota,
       tableError: Boolean(table.error && !table.data),
     };
   }
@@ -810,6 +793,7 @@
     state.tab = target.tab;
     navigation = null;
     if (pageChanged) {
+      charts.dismiss();
       hideChartTip();
       showPage();
       window.scrollTo(0, pageScroll.get(state.page) || 0);

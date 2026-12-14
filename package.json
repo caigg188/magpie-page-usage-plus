@@ -1,6 +1,6 @@
 {
   "name": "magpie-page-usage-plus",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "用量速览Pro 是 Magpie 的用量与额度看板，提供用量明细、年度 Token 热力图和渠道余额趋势。",
   "type": "module",
   "main": "./index.mjs",

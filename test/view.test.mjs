@@ -366,3 +366,104 @@ test("明细表只有实际指标，不生成行内比例条", () => {
     assert.ok(rows.flatMap((row) => row.cells).every((cell) => !("bar" in cell)));
   }
 });
+
+test("明细在当前指标下显示区间占比，账号展开不重算分母，缓存不计入", () => {
+  const row = { name: "model", calls: 6, input: 2, output: 1, cacheRead: 200 };
+  const source = {
+    totals: { calls: 12, input: 10, output: 2, cacheRead: 300 },
+    models: [row], agents: [row], providers: [row],
+    accounts: [{ id: "a", name: "A", calls: 6, nodes: [{ ...row, id: "b", label: "B", models: [row] }] }],
+  };
+  for (const tab of ["models", "agents", "providers", "accounts"]) {
+    const open = new Set(["a|b"]);
+    const spec = V.table(source, tab, "zh", open);
+    const rows = spec.rows.filter((r) => r.cells);
+    assert.equal(rows.length, tab === "accounts" ? 2 : 1);
+    assert.equal(spec.columns.filter((c) => c.share).length, 1);
+    assert.equal(spec.columns[2].share, true);
+    for (const { cells } of rows) {
+      assert.equal(cells[2].text, "3");
+      assert.equal(cells[2].sub, "25.0%");
+      assert.equal(cells[1].sub, "");
+      assert.equal(cells.length, spec.columns.length);
+    }
+    const calls = V.table(source, tab, "en", open, "calls");
+    assert.equal(calls.columns[1].share, true);
+    for (const { cells } of calls.rows.filter((r) => r.cells)) {
+      assert.equal(cells[1].sub, "50.0%");
+      assert.equal(cells[2].sub, "");
+    }
+  }
+});
+
+test("搜索和生图按本类调用数计算，未使用的 key 为 0，MCP 保持原样", () => {
+  const search = V.table(data, "search", "zh");
+  assert.equal(search.rows[0].groupShare, "97.2%");
+  assert.equal(search.rows[2].groupShare, "2.8%");
+  assert.deepEqual(plain(search.rows.filter((r) => r.cells).map((r) => r.cells[1].sub)), ["97.2%", "2.8%", "0.0%"]);
+  const limited = { ...data, search: { ...data.search, total: 200 } };
+  assert.equal(V.table(limited, "search", "zh").rows[1].cells[1].sub, "53.0%");
+  assert.equal(V.table(data, "image", "zh").rows[0].cells[2].sub, "100.0%");
+  assert.equal(V.table(data, "mcp", "zh").rows[1].cells[1].sub, undefined);
+  assert.equal(V.sharePercent(0, 0), "—");
+  assert.equal(V.sharePercent(1, 10000), "<0.1%");
+  assert.equal(V.sharePercent(9999, 10000), ">99.9%");
+});
+
+test("环图跨供应商合并同名模型，指标切换重排但不改变颜色索引与原始行", () => {
+  const d = {
+    totals: { calls: 20, input: 85, output: 15, cacheRead: 300 },
+    models: [
+      { name: "X", provider: "a", input: 25, output: 10, calls: 2 },
+      { name: "Y", provider: "b", input: 40, output: 0, calls: 15 },
+      { name: "X", provider: "c", input: 20, output: 5, calls: 3 },
+    ],
+  };
+  const tokens = V.modelShares(d, "tokens", "zh");
+  assert.equal(tokens.total, 100);
+  assert.deepEqual(plain(tokens.rows.map((r) => [r.name, r.tokens, r.calls])), [["X", 60, 5], ["Y", 40, 15]]);
+  const calls = V.modelShares(d, "calls", "en");
+  assert.equal(calls.total, 20);
+  assert.equal(calls.rows[0].name, "Y");
+  assert.equal(calls.rows[0].index, tokens.rows[1].index);
+  assert.equal(d.models.length, 3);
+  assert.equal(d.models[0].calls, 2);
+  const missing = V.modelShares({ ...d, totals: { calls: 22 } }, "calls", "zh");
+  assert.equal(missing.rows.at(-1).name, "未归类");
+  assert.equal(missing.rows.at(-1).calls, 2);
+  assert.equal(V.modelShares({ ...d, totals: { calls: 1 } }, "calls", "zh").rows.length, 0);
+  assert.equal(V.modelShares({}, "tokens", "zh").rows.length, 0);
+});
+
+test("生图渠道和模型双向展开，保留同名渠道的独立用量、失败请求与极小分段", () => {
+  const image = { total: 87, models: [
+    { model: "one", provider: "a", providerName: "A", calls: 38, failed: 1 },
+    { model: "two", provider: "a", providerName: "A", calls: 9 },
+    { model: "one", provider: "b", providerName: "B", calls: 39 },
+    { model: "two", provider: "c", providerName: "B", calls: 1 },
+  ] };
+  const channels = V.imageGroups(image, "channel", "zh");
+  assert.deepEqual(plain(channels.map((g) => g.calls)), [47, 39, 1]);
+  assert.deepEqual(plain(channels[0].items), [{ name: "one", calls: 38 }, { name: "two", calls: 9 }]);
+  const models = V.imageGroups(image, "model", "en");
+  assert.deepEqual(plain(models.map((g) => g.calls)), [77, 10]);
+  assert.deepEqual(plain(models[0].items), [{ name: "B", calls: 39 }, { name: "A", calls: 38 }]);
+  assert.equal(V.imageGroups({}, "channel", "zh").length, 0);
+});
+
+test("生图趋势保留空小时、标首个峰值，长区间稀疏显示日期", () => {
+  const chart = (period, calls) => V.imageBars({ period, image: {
+    series: calls.map((n, i) => ({ label: String(i).padStart(2, "0"), calls: n })),
+  } });
+  const { bars, ticks } = chart("today", [0, 18, 18, 0]);
+  assert.deepEqual(plain(ticks), [0, 10, 20]);
+  assert.equal(bars[0].h, 0);
+  assert.equal(bars[1].h, .9);
+  assert.equal(bars[1].time, "01:00");
+  assert.equal(bars.filter((b) => b.peak).length, 1);
+  const month = chart("30d", Array(30).fill(0));
+  assert.ok(month.bars.every((b) => b.h === 0 && !b.peak));
+  assert.equal(month.bars.at(-1).tick, "29");
+  assert.ok(month.bars.filter((b) => b.tick).length <= 5);
+  assert.equal(V.imageBars({}).bars.length, 0);
+});

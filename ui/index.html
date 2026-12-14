@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>用量速览Pro</title>
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./usage-charts.css">
 <link rel="stylesheet" href="./annual-heatmap.css">
 <link rel="stylesheet" href="./balance-trend.css">
 <script src="./view.js" defer></script>
+<script src="./usage-charts.js" defer></script>
 <script src="./balances.js" defer></script>
 <script src="./balance-trend.js" defer></script>
 <script src="./annual-scale.js" defer></script>
@@ -96,6 +98,16 @@
             </div>
           </div>
           <div id="chartTip" class="chart-tip" role="tooltip" hidden></div>
+        </section>
+        <section class="usage-share" aria-labelledby="shareTitle">
+          <div class="chart-head">
+            <h3 id="shareTitle" data-t="usageShare">用量占比</h3>
+            <div class="seg trend-toggle" id="shareMetrics" role="group" aria-labelledby="shareTitle">
+              <button type="button" data-metric="tokens" data-t="tokens" aria-pressed="true" aria-controls="modelShares">Token</button>
+              <button type="button" data-metric="calls" data-t="trendRequests" aria-pressed="false" aria-controls="modelShares">请求</button>
+            </div>
+          </div>
+          <div id="modelShares"></div>
         </section>
         <section class="tools-usage" aria-labelledby="toolsTitle">
           <h3 id="toolsTitle" data-t="toolUsage">工具用量</h3>
