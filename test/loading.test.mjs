@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { createHandler } from "../lib/server.mjs";
 
 const dir = fileURLToPath(new URL("./fixtures/no-config/", import.meta.url));
@@ -18,6 +19,28 @@ async function serve(t, options) {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return `http://127.0.0.1:${server.address().port}`;
 }
+
+test("页面回退端口与清单一致，保留自定义端口和宿主提供的服务地址", async () => {
+  const { magpie } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const { port, option } = magpie.page.service;
+  assert.equal(port, 3546);
+  assert.equal(magpie.options[option], port);
+  const boot = await readFile(new URL("../page/boot.js", import.meta.url), "utf8");
+  async function target(options, service) {
+    let url;
+    await runInNewContext(boot, {
+      URL, URLSearchParams,
+      window: { magpie: { options: { get: () => options }, service } },
+      document: { getElementById: () => null },
+      location: { href: "https://example.invalid/", replace: (href) => { url = new URL(href); } },
+      setTimeout: (fn) => fn(),
+    });
+    return url;
+  }
+  assert.equal((await target()).href, `http://127.0.0.1:${port}/?port=${port}`);
+  assert.equal((await target({ port: 3486 })).href, "http://127.0.0.1:3486/?port=3486");
+  assert.equal((await target({ port: 41230 }, "/proxy/")).href, "https://example.invalid/proxy/?port=41230");
+});
 
 test("首屏只等摘要，类目计数只要一行，搜索和 MCP 明细仍按需分页", async (t) => {
   const calls = [];

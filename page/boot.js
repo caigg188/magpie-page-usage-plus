@@ -6,7 +6,8 @@
 //
 // 顺带把窗口的主题与语言带过去，真界面才不会和 magpie 两个色。
 (async () => {
-  const DEFAULT_PORT = 3486;
+  // 旧版宿主可能不提供 service 和选项，回退值与清单保持一致。
+  const DEFAULT_PORT = 3546;
   const said = document.getElementById("said");
   let port = DEFAULT_PORT;
   let service = "";

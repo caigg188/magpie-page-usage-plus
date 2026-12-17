@@ -26,7 +26,7 @@ magpie 窗口
       │  读到 magpie.theme / magpie.options / magpie.service
       │  立即 location.replace(服务地址)      ← 页面唯一被允许的联网动作
       ▼
-   本机服务 127.0.0.1:3486（宿主 index.mjs → lib/server.mjs）
+   本机服务 127.0.0.1:3546（宿主 index.mjs → lib/server.mjs）
       ├─ GET /            真界面（ui/index.html + app.js + style.css）
       ├─ GET /api/data?period=today|7d|30d
       └─ 数据来源：
@@ -118,7 +118,7 @@ GET /api/data?period=today
 |---|---|
 | 沙盒 origin 为 opaque，`'self'` 在 WebKit 不生效 | 服务下发的 CSP 与 CORS 都用完整源 `http://127.0.0.1:<port>` |
 | 别的网站读本机服务 | 只允许 `Origin` 为空（本页/直开）或 `null`（沙盒 frame）的请求，其余 403 |
-| 端口被占 | 默认 3486，可在插件选项里改；等于网关端口时服务拒绝启动；宿主交接靠认领文件 |
+| 端口被占 | 默认 3546，可在插件选项里改。宿主交接靠认领文件，端口被占用时后台重试。 |
 | 网关没起来 / 版本老 | 返回可降级的 JSON + `warnings`，页面显示提示条而不是白屏 |
 | 账本很大（41 MB / 5.8 万行） | 只挑 `operation=generate_content`，按 mtime+size 缓存解析结果 |
 | key 泄漏 | 服务端脱敏（首 4 + … + 末 4），页面只拿脱敏值 |
@@ -127,8 +127,8 @@ GET /api/data?period=today
 ## 7. 验证
 
 1. `node --test test/` —— 聚合与脱敏的纯函数单测。
-2. `node lib/server.mjs --port 3486` 起服务，`curl /api/data?period=today|7d|30d` 校验数字与窗口「用量」页一致。
-3. 浏览器打开 `http://127.0.0.1:3486/?lang=zh&theme=light` 看渲染（真界面与 magpie 内一致）。
+2. `npm start` 起服务，`curl 'http://127.0.0.1:3546/api/data?period=today'` 校验数字与窗口「用量」页一致。
+3. 浏览器打开 `http://127.0.0.1:3546/?lang=zh&theme=light` 看渲染（真界面与 magpie 内一致）。
 4. `magpie plugin add <目录>` 装进 magpie，确认左侧栏出现「用量速览Pro」且页面能加载。
 
 ## 8. 发布前的一次性准备（2026-12-04）

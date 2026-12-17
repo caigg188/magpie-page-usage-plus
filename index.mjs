@@ -6,7 +6,6 @@
 import { startServer } from "./lib/server.mjs";
 
 const PLUGIN_ID = "magpie-page-usage-plus";
-const DEFAULT_PORT = 3486;
 
 // 宿主重载（插件开关、更新、magpie 重启）会重新调用 server()。
 // 这里**不等端口**：旧宿主还握着端口时等下去，插件加载会撞上 magpie 的 20 秒超时
@@ -16,9 +15,8 @@ let started = null;
 function start(options = {}) {
   if (started) return started;
   const port = Number(options?.port);
-  const wanted = Number.isFinite(port) && port > 0 ? port : DEFAULT_PORT;
   started = startServer({
-    port: wanted,
+    port: Number.isFinite(port) && port > 0 ? port : undefined,
     annualCacheDir: options?.annualCacheDir,
     handoff: true, // 宿主交接：新宿主接手时旧服务让出端口
     onListening: (p) => console.log(`[${PLUGIN_ID}] listening on http://127.0.0.1:${p}`),
