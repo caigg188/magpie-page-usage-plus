@@ -1,12 +1,12 @@
-# 用量速览Pro · magpie-page-usage-plus
+# 用量速览Pro
+
+多渠道、多账号、多模型统一可视化看板，Token 花在哪、工具用了多少、费用多少、额度还剩多少，一目了然
 
 ![用量预览，展示 30 天用量、模型明细、调用趋势、用量占比、工具用量和年度 Token 热力图](docs/screenshots/usage-overview.png)
 
 ![渠道余额，展示订阅剩余比例与重置时间、API Key 原币余额、Tavily 积分和缺少读数的原因](docs/screenshots/channel-balances.png)
 
-*两张截图均由当前界面使用示例数据渲染。*
-
-在 Magpie 的一个侧栏入口查看 **调用、Token、费用和渠道剩余额度**。
+[用量预览截图](https://github.com/caigg188/magpie-page-usage-plus/blob/main/docs/screenshots/usage-overview.png) · [渠道余额截图](https://github.com/caigg188/magpie-page-usage-plus/blob/main/docs/screenshots/channel-balances.png)（均使用示例数据）
 
 ## 核心功能
 
